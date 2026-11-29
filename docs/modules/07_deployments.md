@@ -215,31 +215,18 @@ To enable fast, interactive operational workflows on active deployments without 
      - Behavior: Defaults to `"All"`; Choices: `"All"`, `"Pay Per Use"`, `"Fixed Monthly"`.
   3. **Show Due Only?** `[Decision Box]`
      - Field Link Name: `Show_Due_Only`
-     - Behavior: Defaults to `false`. When checked, restricts choices and preview to cycles where `Next_Billing_From <= Today`.
-  4. **Pending Deployments Preview** `[Add Notes]`
-     - Field Link Name: `Pending_Preview`
-     - Behavior: Hidden until a `Customer` is selected. Dynamically renders a modern, horizontal HTML table with column headers (`Sel`, `Devices`, `Billing Mode`, `State`, `Billing Period`, `Amount`, `Schedule`) showing matching unbilled deployments (including `"Closed"` deployments awaiting final settlement) and live selection badges.
-  5. **Deployments** `[Lookup -> Deployments, displaying Deployment_Summary - Multi-Select]`
+     - Behavior: Defaults to `true`. When checked, restricts choices to cycles where `Next_Billing_From <= Today`.
+  4. **Deployments** `[Lookup -> Deployments, Multi-Select Checkboxes]`
      - Field Link Name: `Deployments`
-     - Behavior: Mandatory; dynamically populated via Deluge matching `Next_Billing_From != null` plus active `Customer`, `Billing_Mode_Filter`, and `Show_Due_Only` filters while preserving eligible selections.
-  6. **Billing Action** `[Dropdown / Radio]`
-     - Field Link Name: `Billing_Action`
-     - Behavior: Mandatory; defaults to `"Invoice Created"`; Choices: `"Invoice Created"`, `"No Usage (Skip Pay Per Use Period)"`.
-  7. **Books Invoice #** `[Single Line]`
-     - Field Link Name: `Books_Invoice_Ref`
-     - Behavior: Optional; shown & enabled only when `Billing_Action == "Invoice Created"`; appended cleanly to `Deployments.Last_Billed_Period` on submit.
+     - Behavior: Mandatory; empty and disabled until a `Customer` is selected (or resolved from URL pre-fill); dynamically populated via Deluge matching `Next_Billing_From != null` for the selected `Customer` plus active `Billing_Mode_Filter` and `Show_Due_Only` filters. Multi-Field Display configured in Zoho Creator (`Deployment_Summary | Billing_Mode | Next_Billing_Period | Deployment_State | Invoice_Amount`).
 - **Workflows**:
-  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers`, `get_pending_deployment_ids`, and `render_pending_billing_table`)
-    - Defaults `Billing_Mode_Filter = "All"`, `Show_Due_Only = false`, and `Billing_Action = "Invoice Created"`, populates `Customer` choices with pending customers (auto-filling `Customer` if URL pre-fill shares one customer), preserves pre-filled `Deployments`, shows modern HTML `Pending_Preview` table only when `Customer` is selected, and hides `Books_Invoice_Ref` if skipping usage.
+  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers` and `get_pending_deployment_ids`)
+    - Defaults `Billing_Mode_Filter = "All"` and `Show_Due_Only = true`, populates `Customer` choices with pending customers (auto-filling `Customer` if URL pre-fill shares one customer), and keeps `Deployments` empty/disabled until `Customer` is set.
   - **On User Input (Customer)**: `scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge`
-    - Re-filters `Deployments` lookup and shows/renders the modern HTML `Pending_Preview` table when a `Customer` is selected (or hides/clears it when cleared).
+    - Re-filters and enables `Deployments` choices when a `Customer` is selected (or clears/disables `Deployments` when cleared).
   - **On User Input (Billing Mode Filter)**: `scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge`
-    - Re-filters `Deployments` lookup and refreshes `Pending_Preview` by billing mode (when `Customer` is selected), resetting `"No Usage..."` to `"Invoice Created"` if `"Fixed Monthly"` is chosen.
+    - Re-filters `Deployments` choices by billing mode when a `Customer` is selected.
   - **On User Input (Show Due Only?)**: `scripts/07_deployments/stateless_mark_billed/2_3_Mark_Deployments_Billed_onuserinput_show_due_only.deluge`
-    - Re-filters `Deployments` lookup and refreshes `Pending_Preview` (when `Customer` is selected) between all unbilled cycles vs due/past cycles (`Next_Billing_From <= Today`).
-  - **On User Input (Deployments)**: `scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge`
-    - Refreshes `Pending_Preview` row selection badges live (when `Customer` is selected) without resetting the `Deployments` lookup focus.
-  - **On User Input (Billing Action)**: `scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge`
-    - Shows/enables `Books_Invoice_Ref` for `"Invoice Created"` and hides/clears it for `"No Usage (Skip Pay Per Use Period)"`.
+    - Re-filters `Deployments` choices between all unbilled cycles vs due/past cycles (`Next_Billing_From <= Today`) when a `Customer` is selected.
   - **On Click of Submit**: `scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge` (delegates to `scripts/functions/handle_mark_deployments_billed.deluge`)
-    - Invokes `thisapp.handle_mark_deployments_billed(...)` inside `try-catch` (`format_error_log`). Records `Last_Billed_Period` (with optional `Books_Invoice_Ref` or `"No Usage (...)"`), clears `Next_Billing_*` on `"Closed"` rows, and advances `Next_Billing_From`, `Next_Billing_To`, and `Next_Billing_Period` via `advance_billing_period` on active rentals. Redirects silently to `All_Deployments` on success.
+    - Invokes `thisapp.handle_mark_deployments_billed(input.Deployments)` inside `try-catch` (`format_error_log`). Records `Last_Billed_Period`, clears `Next_Billing_*` on `"Closed"` rows, and advances `Next_Billing_From`, `Next_Billing_To`, and `Next_Billing_Period` via `advance_billing_period` on active rentals. Redirects silently to `All_Deployments` on success.

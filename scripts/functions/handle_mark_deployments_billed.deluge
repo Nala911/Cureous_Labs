@@ -3,15 +3,14 @@
 // Script Type  : Standalone Deluge Function (Namespace: Default)
 // Trigger Hook : Called by Mark_Deployments_Billed -> Submit -> On Click
 // File Path    : scripts/functions/handle_mark_deployments_billed.deluge
-// Fields Used  : [Deployments, Billing_Action, Books_Invoice_Ref]
+// Fields Used  : [Deployments]
 // Cross-Forms  : [Deployments]
 // Purpose      : Validates billing eligibility across selected deployments and
-//                batch-advances or clears billing periods inside try-catch,
-//                optionally appending Zoho Books invoice reference to Last_Billed_Period.
+//                batch-advances or clears billing periods inside try-catch.
 // Optimization : Single batch fetch [ID in deployment_ids] prevents loop queries.
 // ==============================================================================
 
-string handle_mark_deployments_billed(list deployment_ids, string billing_action, string books_invoice_ref)
+string handle_mark_deployments_billed(list deployment_ids)
 {
     err_msg = "";
     try
@@ -19,10 +18,6 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
         if(deployment_ids == null || deployment_ids.isEmpty())
         {
             err_msg = "Please select at least one deployment with a pending billing period.";
-        }
-        else if(billing_action == null || billing_action == "")
-        {
-            err_msg = "Please select a Billing Action.";
         }
         else
         {
@@ -34,8 +29,6 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
             else
             {
                 precheck_ok = true;
-                is_no_usage = (billing_action == "No Usage (Skip Pay Per Use Period)");
-                
                 for each dep in selected_deps
                 {
                     if(precheck_ok)
@@ -43,11 +36,6 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
                         if(dep.Next_Billing_From == null || dep.Next_Billing_To == null)
                         {
                             err_msg = "Action Blocked: One or more selected deployments have no pending billing period.";
-                            precheck_ok = false;
-                        }
-                        else if(is_no_usage && dep.Billing_Mode == "Fixed Monthly")
-                        {
-                            err_msg = "Action Blocked: 'No Usage' skip can only be applied to Pay Per Use deployments, not Fixed Monthly.";
                             precheck_ok = false;
                         }
                         else if(dep.Deployment_State != "Closed" && (dep.Billing_Mode == null || dep.Billing_Mode == ""))
@@ -94,20 +82,7 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
                             {
                                 period_lbl = dep.Next_Billing_From.toString("dd MMM yy") + " - " + dep.Next_Billing_To.toString("dd MMM yy");
                             }
-                            
-                            if(is_no_usage)
-                            {
-                                dep.Last_Billed_Period = "No Usage (" + period_lbl + ")";
-                            }
-                            else
-                            {
-                                inv_suffix = "";
-                                if(books_invoice_ref != null && books_invoice_ref.trim() != "")
-                                {
-                                    inv_suffix = " (" + books_invoice_ref.trim() + ")";
-                                }
-                                dep.Last_Billed_Period = period_lbl + inv_suffix;
-                            }
+                            dep.Last_Billed_Period = period_lbl;
                             
                             if(dep.Deployment_State == "Closed")
                             {
@@ -134,7 +109,7 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
     }
     catch (e)
     {
-        ctx = "Deployments=" + deployment_ids + " | Billing_Action=" + billing_action + " | Books_Invoice_Ref=" + books_invoice_ref;
+        ctx = "Deployments=" + deployment_ids;
         err_msg = thisapp.format_error_log("handle_mark_deployments_billed", "scripts/functions/handle_mark_deployments_billed.deluge", "Mark_Deployments_Billed -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
     }
     return err_msg;
