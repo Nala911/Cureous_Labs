@@ -44,9 +44,9 @@ string handle_close_deployments(list deployment_ids, date end_date, bool is_coll
                 date_error = false;
                 for each dep in selected_deps
                 {
-                    if(dep.Deployment_State != "Closed" && dep.Start_Date != null && end_date < dep.Start_Date)
+                    if(dep.Deployment_State != "Closed" && dep.Deployment_Start_Date != null && end_date < dep.Deployment_Start_Date)
                     {
-                        err_msg = "Invalid End Date: End Date cannot be earlier than Start Date (" + dep.Start_Date + ") for one or more selected deployments.";
+                        err_msg = "Invalid End Date: End Date cannot be earlier than Deployment Start Date (" + dep.Deployment_Start_Date + ") for one or more selected deployments.";
                         date_error = true;
                     }
                 }
@@ -60,21 +60,13 @@ string handle_close_deployments(list deployment_ids, date end_date, bool is_coll
                         {
                             was_rental = (dep.Deployment_State == "Rental");
                             dep.Deployment_State = "Closed";
-                            dep.End_Date = end_date;
+                            dep.Deployment_End_Date = end_date;
                             
-                            if(was_rental && dep.Next_Billing_From != null)
+                            if(was_rental && dep.Next_Billing_From != null && end_date < dep.Next_Billing_From)
                             {
-                                if(end_date < dep.Next_Billing_From)
-                                {
-                                    dep.Next_Billing_From = null;
-                                    dep.Next_Billing_To = null;
-                                    dep.Next_Billing_Period = null;
-                                }
-                                else if(dep.Billing_Mode == "Pay Per Use" && dep.Next_Billing_To != null && end_date < dep.Next_Billing_To)
-                                {
-                                    dep.Next_Billing_To = end_date;
-                                    dep.Next_Billing_Period = dep.Next_Billing_From.toString("dd MMM yy") + " - " + end_date.toString("dd MMM yy");
-                                }
+                                dep.Next_Billing_From = null;
+                                dep.Next_Billing_To = null;
+                                dep.Next_Billing_Period = null;
                             }
                             
                             if(dep.Control_Unit != null)

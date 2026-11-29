@@ -3,10 +3,11 @@
 // Script Type  : Form Workflow (On Validate)
 // Trigger Hook : Created or Edited -> Form Actions -> On Validate
 // File Path    : scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge
-// Fields Used  : [Customer, Control_Unit, Overlay, Start_Date, End_Date,
-//                 Deployment_State, Deployment_Summary, Billing_Mode, Rental_Rate,
-//                 GST_Amount, Invoice_Amount, Billing_Day, Next_Billing_From,
-//                 Next_Billing_To, Next_Billing_Period, Last_Billed_Period]
+// Fields Used  : [Customer, Control_Unit, Overlay, Deployment_Start_Date,
+//                 Deployment_End_Date, Deployment_State, Deployment_Summary,
+//                 Billing_Mode, Rental_Rate, GST_Amount, Invoice_Amount,
+//                 Billing_Day, Next_Billing_From, Next_Billing_To,
+//                 Next_Billing_Period, Last_Billed_Period]
 // Cross-Forms  : [Deployments, Devices, Customers]
 // Purpose      : Enforces mandatory fields, validates dates, ensures at least
 //                one physical device is selected, checks hardware types, prevents
@@ -21,9 +22,9 @@ if(input.Customer == null)
     cancel submit;
 }
 
-if(input.Start_Date == null)
+if(input.Deployment_Start_Date == null)
 {
-    alert "Start Date is mandatory. Please enter the deployment start date.";
+    alert "Deployment Start Date is mandatory. Please enter the deployment start date.";
     cancel submit;
 }
 
@@ -41,15 +42,15 @@ if(input.Control_Unit == null && input.Overlay == null)
 }
 
 // 3. Date Integrity Validations
-if(input.End_Date != null && input.End_Date < input.Start_Date)
+if(input.Deployment_End_Date != null && input.Deployment_End_Date < input.Deployment_Start_Date)
 {
-    alert "Invalid Date Range: End Date cannot be earlier than Start Date.";
+    alert "Invalid Date Range: Deployment End Date cannot be earlier than Deployment Start Date.";
     cancel submit;
 }
 
-if(input.Deployment_State == "Closed" && input.End_Date == null)
+if(input.Deployment_State == "Closed" && input.Deployment_End_Date == null)
 {
-    alert "End Date is mandatory when marking a deployment as Closed.";
+    alert "Deployment End Date is mandatory when marking a deployment as Closed.";
     cancel submit;
 }
 
@@ -80,23 +81,56 @@ if(input.Deployment_State == "Rental")
         input.Invoice_Amount = null;
     }
     
-    // Initialize or refresh first unbilled period from Start_Date prior to first billing
+    // Validate & finalize initial unbilled period prior to first billing (preserving user edits)
     if(input.Last_Billed_Period == null || input.Last_Billed_Period == "")
     {
-        anchor_day = input.Start_Date.getDay();
-        cycle = thisapp.compute_billing_period(input.Start_Date, input.Billing_Mode, anchor_day);
-        if(cycle.containKey("_error"))
+        if(input.Next_Billing_From == null)
         {
-            alert cycle.get("_error");
+            if(input.Billing_Mode == "Pay Per Use")
+            {
+                input.Next_Billing_From = zoho.currentdate;
+            }
+            else if(input.Billing_Mode == "Fixed Monthly")
+            {
+                input.Next_Billing_From = input.Deployment_Start_Date;
+            }
+        }
+        
+        if(input.Next_Billing_From == null)
+        {
+            alert "Next Billing From is mandatory for Rental deployments.";
             cancel submit;
         }
-        else if(cycle.containKey("label"))
+        
+        anchor_day = input.Next_Billing_From.getDay();
+        if(input.Next_Billing_To == null)
         {
-            input.Billing_Day = anchor_day;
-            input.Next_Billing_From = cycle.get("from");
-            input.Next_Billing_To = cycle.get("to");
-            input.Next_Billing_Period = cycle.get("label");
+            cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, anchor_day);
+            if(cycle.containKey("_error"))
+            {
+                alert cycle.get("_error");
+                cancel submit;
+            }
+            else if(cycle.containKey("to"))
+            {
+                input.Next_Billing_To = cycle.get("to");
+            }
         }
+        
+        if(input.Next_Billing_To == null)
+        {
+            alert "Next Billing To is mandatory for Rental deployments.";
+            cancel submit;
+        }
+        
+        if(input.Next_Billing_To < input.Next_Billing_From)
+        {
+            alert "Invalid Billing Range: Next Billing To cannot be earlier than Next Billing From.";
+            cancel submit;
+        }
+        
+        input.Billing_Day = anchor_day;
+        input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
     }
 }
 else if(input.Deployment_State == "Demo" || input.Deployment_State == "Idle")

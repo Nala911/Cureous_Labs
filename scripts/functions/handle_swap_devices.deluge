@@ -40,9 +40,9 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
             {
                 err_msg = "Swap Blocked: Selected deployment is already Closed.";
             }
-            else if(old_dep.Start_Date != null && swap_date < old_dep.Start_Date)
+            else if(old_dep.Deployment_Start_Date != null && swap_date < old_dep.Deployment_Start_Date)
             {
-                err_msg = "Invalid Swap Date: Swap Date cannot be earlier than the deployment Start Date (" + old_dep.Start_Date + ").";
+                err_msg = "Invalid Swap Date: Swap Date cannot be earlier than Deployment Start Date (" + old_dep.Deployment_Start_Date + ").";
             }
             else
             {
@@ -172,8 +172,13 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                         
                         if(old_state == "Rental" && old_billing_mode == "Pay Per Use")
                         {
-                            new_bill_day = swap_date.getDay();
-                            ppu_cycle = thisapp.compute_billing_period(swap_date, "Pay Per Use", new_bill_day);
+                            ppu_start = swap_date;
+                            if(old_next_from != null && swap_date >= old_next_from && old_next_to != null)
+                            {
+                                ppu_start = old_next_to.addDay(1);
+                            }
+                            new_bill_day = ppu_start.getDay();
+                            ppu_cycle = thisapp.compute_billing_period(ppu_start, "Pay Per Use", new_bill_day);
                             if(ppu_cycle.containKey("_error"))
                             {
                                 err_msg = ppu_cycle.get("_error");
@@ -257,19 +262,11 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 }
                                 else if(old_billing_mode == "Pay Per Use")
                                 {
-                                    if(old_next_from != null)
+                                    if(old_next_from != null && swap_date < old_next_from)
                                     {
-                                        if(swap_date < old_next_from)
-                                        {
-                                            old_dep.Next_Billing_From = null;
-                                            old_dep.Next_Billing_To = null;
-                                            old_dep.Next_Billing_Period = null;
-                                        }
-                                        else if(old_next_to != null && swap_date < old_next_to)
-                                        {
-                                            old_dep.Next_Billing_To = swap_date;
-                                            old_dep.Next_Billing_Period = old_next_from.toString("dd MMM yy") + " - " + swap_date.toString("dd MMM yy");
-                                        }
+                                        old_dep.Next_Billing_From = null;
+                                        old_dep.Next_Billing_To = null;
+                                        old_dep.Next_Billing_Period = null;
                                     }
                                     if(ppu_cycle.containKey("label"))
                                     {
@@ -281,14 +278,14 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                             }
                             
                             old_dep.Deployment_State = "Closed";
-                            old_dep.End_Date = swap_date;
+                            old_dep.Deployment_End_Date = swap_date;
                             
                             insert into Deployments
                             [
                                 Customer = old_cust
                                 Control_Unit = new_cu
                                 Overlay = new_ov
-                                Start_Date = swap_date
+                                Deployment_Start_Date = swap_date
                                 Deployment_State = old_state
                                 Deployment_Summary = new_summary
                                 Billing_Mode = new_billing_mode

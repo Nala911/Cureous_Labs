@@ -27,8 +27,8 @@
 | **Customer** | `Customer` | Lookup | **User Entry on Add / Locked on Edit** (Mandatory, Relational Link to Customer Master) | `Customers` (`Customer_Name`) | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` | Sets `Devices.Current_Customer` on paired assets |
 | **Control Unit** | `Control_Unit` | Lookup | **User Entry on Add / Locked on Edit** (Optional if Overlay provided; Add-Mode Deluge Lookup Filter & Validation: `Device_Type == "Control Unit" && Device_Stage == "6 - Ready Condition"` and `Device_State` in `["Available in Stock", "Idle with Customer"]` matching customer custody; swaps go through `Swap_Devices`) | `Devices` (`Serial_Number`) | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/2_1_Deployments_onuserinput_control_unit.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` | Direct asset allocation and readiness/state tracking |
 | **Overlay** | `Overlay` | Lookup | **User Entry on Add / Locked on Edit** (Optional if Control Unit provided; Add-Mode Deluge Lookup Filter & Validation: `Device_Type == "Overlay" && Device_Stage == "6 - Ready Condition"` and `Device_State` in `["Available in Stock", "Idle with Customer"]` matching customer custody; swaps go through `Swap_Devices`) | `Devices` (`Serial_Number`) | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/2_2_Deployments_onuserinput_overlay.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` | Direct asset allocation and readiness/state tracking |
-| **Start Date** | `Start_Date` | Date | **User Entry** (Mandatory, Defaults to `zoho.currentdate`) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge` | Commercial billing start anchor |
-| **End Date** | `End_Date` | Date | **Hidden on Add** (Revealed, enabled, and mandatory when `Deployment_State == "Closed"`; must be `>= Start_Date`) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/2_3_Deployments_onuserinput_deployment_state.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` | Commercial billing conclusion anchor |
+| **Deployment Start Date** | `Deployment_Start_Date` | Date | **User Entry** (Mandatory, Defaults to `zoho.currentdate`; physical device installation date, independent of billing dates) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge` | Physical installation anchor |
+| **Deployment End Date** | `Deployment_End_Date` | Date | **Hidden on Add** (Revealed, enabled, and mandatory when `Deployment_State == "Closed"`; must be `>= Deployment_Start_Date`; physical removal date) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/2_3_Deployments_onuserinput_deployment_state.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` | Physical removal anchor (does not truncate billing end dates) |
 | **Deployment State** | `Deployment_State` | Dropdown | **User Entry** (Mandatory; Add Mode choices: `"Rental"`, `"Demo"` defaulting to `"Rental"`; Edit Mode choices: `"Rental"`, `"Demo"`, `"Idle"`; closures flow through `Close_Deployments`) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/2_3_Deployments_onuserinput_deployment_state.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` | Triggers automated updates to `Devices.Device_State` |
 | **Deployment Summary** | `Deployment_Summary` | Single Line | **Hidden on Add & Edit** (System-populated compact label: `<First 2 Words of Customer> \| <CU Serial> \| <OV Serial>`) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`<br>`scripts/07_deployments/stateless_swap_devices/5_1_Swap_Devices_onclick_submit.deluge` | Human-readable Lookup Display Field for `Close_Deployments` and `Swap_Devices` |
 | **Return Report** | `Return_Report` | Single Line | **Hidden System Helper** (Passed via `?Return_Report=All_Devices` when launched from `All_Devices`) | — | `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`<br>`scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge`<br>`scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge` | Redirects back to `All_Devices` (closing popup) on Submit |
@@ -42,8 +42,8 @@
 - **File**: `scripts/07_deployments/form_deployments/1_Deployments_onload.deluge`
 - **Trigger**: Created or Edited -> Form Actions -> On Load
 - **Plain English Logic**:
-  - In ADD Mode: Hide internal helper fields (`Return_Report`, `Launch_Alert`, `Deployment_Summary`, etc.) and alert/clear any `Launch_Alert` code passed from `open_deploy_devices`. Enable user input fields (`Customer`, `Control_Unit`, `Overlay`, `Start_Date`, `Deployment_State`) and hide `End_Date`. Default `Start_Date` to `zoho.currentdate`. Clear `Deployment_State`, dynamically populate only `"Rental"` and `"Demo"`, and default to `"Rental"`. Dynamically filter `Control_Unit` and `Overlay` lookups to only include devices matching `Device_Type` + `Device_Stage == "6 - Ready Condition"` + (`Device_State == "Available in Stock"` or `"Idle with Customer"`), preserving any `?Control_Unit=` / `?Overlay=` URL pre-fills.
-  - In EDIT Mode: If the record is already marked `"Closed"`, reveal `End_Date` and lock all deployment fields (`Customer`, `Control_Unit`, `Overlay`, `Start_Date`, `End_Date`, `Deployment_State`) to prevent accidental modification of closed audit logs. Otherwise, lock `Customer`, `Control_Unit`, and `Overlay` (so customer reassignments and device swaps flow through `Close_Deployments` / `Swap_Devices`), populate active lifecycle choices (`"Rental"`, `"Demo"`, `"Idle"`) without `"Closed"`, preserve the current selection, and hide `End_Date` unless already populated.
+  - In ADD Mode: Hide internal helper fields (`Return_Report`, `Launch_Alert`, `Deployment_Summary`, `Billing_Day`) and alert/clear any `Launch_Alert` code passed from `open_deploy_devices`. Enable user input fields (`Customer`, `Control_Unit`, `Overlay`, `Deployment_Start_Date`, `Deployment_State`, `Billing_Mode`) and hide `Deployment_End_Date` / `Last_Billed_Period`. Default `Deployment_Start_Date` to `zoho.currentdate`. Clear `Deployment_State`, dynamically populate only `"Rental"` and `"Demo"`, and default to `"Rental"`. When `Billing_Mode` is chosen for a Rental, show and enable `Next_Billing_From` and `Next_Billing_To` (`Pay Per Use`: defaults to `zoho.currentdate` → month-end; `Fixed Monthly`: defaults to `Deployment_Start_Date` → `+1 month - 1 day`) along with read-only `Next_Billing_Period`; hide them when `Billing_Mode` is blank or `Deployment_State != "Rental"`. Dynamically filter `Control_Unit` and `Overlay` lookups to only include ready devices (`"6 - Ready Condition"` + `"Available in Stock"` or `"Idle with Customer"`), preserving URL pre-fills.
+  - In EDIT Mode: If the record is already marked `"Closed"`, reveal `Deployment_End_Date` and lock all fields (`Customer`, `Control_Unit`, `Overlay`, `Deployment_Start_Date`, `Deployment_End_Date`, `Deployment_State`, `Billing_Mode`, `Rental_Rate`, `Next_Billing_From`, `Next_Billing_To`). Otherwise, lock `Customer`, `Control_Unit`, and `Overlay` (so swaps/closures flow through `Close_Deployments` / `Swap_Devices`), populate active choices (`"Rental"`, `"Demo"`, `"Idle"`), and for `"Rental"` show `Next_Billing_From`, `Next_Billing_To`, and `Next_Billing_Period` (editable until `Last_Billed_Period` is populated, then locked alongside `Billing_Mode`).
 
 ### Workflow 2.1: On User Input (Control Unit)
 - **File**: `scripts/07_deployments/form_deployments/2_1_Deployments_onuserinput_control_unit.deluge`
@@ -65,20 +65,45 @@
 - **File**: `scripts/07_deployments/form_deployments/2_3_Deployments_onuserinput_deployment_state.deluge`
 - **Trigger**: Created or Edited -> Field Actions -> `Deployment_State` -> On User Input
 - **Plain English Logic**:
-  - Step 1: If user selects `"Closed"`, show and enable `End_Date`, and auto-populate it with `zoho.currentdate` if empty.
-  - Step 2: If user switches back to an active state (`"Rental"`, `"Demo"`, `"Idle"`), hide `End_Date` and clear it if it was auto-set to today.
+  - Step 1: If user selects `"Closed"`, show and enable `Deployment_End_Date`, and auto-populate it with `zoho.currentdate` if empty.
+  - Step 2: If user switches back to `"Rental"`, show `Billing_Mode` and, once selected, show/enable `Next_Billing_From` and `Next_Billing_To` (auto-defaulting prior to first billing); if `"Demo"` or `"Idle"`, hide and clear all billing fields.
+
+### Workflow 2.4: On User Input (Billing Mode)
+- **File**: `scripts/07_deployments/form_deployments/2_4_Deployments_onuserinput_billing_mode.deluge`
+- **Trigger**: Created or Edited -> Field Actions -> `Billing_Mode` -> On User Input
+- **Plain English Logic**:
+  - Step 1: Show and enable Fixed Monthly rate/GST/invoice fields when `"Fixed Monthly"` is chosen; hide and clear them otherwise.
+  - Step 2: Before first billing (`Last_Billed_Period` empty), show/enable `Next_Billing_From` and `Next_Billing_To`, defaulting `Next_Billing_From` to `zoho.currentdate` (`Pay Per Use` -> month-end) or `Deployment_Start_Date` (`Fixed Monthly` -> `+1 month - 1 day`), and computing `Next_Billing_To`, `Billing_Day`, and `Next_Billing_Period`.
+
+### Workflow 2.5: On User Input (Rental Rate)
+- **File**: `scripts/07_deployments/form_deployments/2_5_Deployments_onuserinput_rental_rate.deluge`
+- **Trigger**: Created or Edited -> Field Actions -> `Rental_Rate` -> On User Input
+- **Plain English Logic**:
+  - Calculates 5% `GST_Amount` and total `Invoice_Amount` whenever `Rental_Rate` changes.
+
+### Workflow 2.6: On User Input (Next Billing From)
+- **File**: `scripts/07_deployments/form_deployments/2_6_Deployments_onuserinput_next_billing_from.deluge`
+- **Trigger**: Created or Edited -> Field Actions -> `Next_Billing_From` -> On User Input
+- **Plain English Logic**:
+  - Prior to first billing, recomputes `Billing_Day`, `Next_Billing_To`, and `Next_Billing_Period` whenever the user edits `Next_Billing_From` (or clears them if blank).
+
+### Workflow 2.7: On User Input (Next Billing To)
+- **File**: `scripts/07_deployments/form_deployments/2_7_Deployments_onuserinput_next_billing_to.deluge`
+- **Trigger**: Created or Edited -> Field Actions -> `Next_Billing_To` -> On User Input
+- **Plain English Logic**:
+  - Prior to first billing, validates `Next_Billing_To >= Next_Billing_From` and refreshes `Next_Billing_Period` when the user manually edits `Next_Billing_To`.
 
 ### Workflow 3: On Form Validate
 - **File**: `scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge`
 - **Trigger**: Created or Edited -> Form Actions -> On Validate
 - **Plain English Logic**:
-  - Step 1: Mandatory checks: Assert `Customer`, `Start_Date`, and `Deployment_State` are provided.
+  - Step 1: Mandatory checks: Assert `Customer`, `Deployment_Start_Date`, and `Deployment_State` are provided.
   - Step 2: System Pairing guard: Assert at least one physical component (`Control_Unit` or `Overlay`) is selected.
-  - Step 3: Date validation: If `End_Date` is provided, assert `End_Date >= Start_Date`.
-  - Step 4: Closure validation: If `Deployment_State == "Closed"`, assert `End_Date` is not empty.
-  - Step 5: Hardware readiness check (Add Mode): Assert selected `Control_Unit` and `Overlay` have `Device_Stage == "6 - Ready Condition"` and `Device_State` in `["Available in Stock", "Idle with Customer"]` (and if `"Idle with Customer"`, verify custody matches `input.Customer`).
-  - Step 6: Double-Booking guard: If `Deployment_State != "Closed"`, query active deployments to confirm neither the selected Control Unit nor Overlay is already deployed in another ongoing deployment.
-  - Step 7: Summary Label generation: Fetch `Customers` to extract the first 2 words of `Customer_Name` and format `Deployment_Summary` as `<First 2 Words> | <CU Serial> | <OV Serial>` (omitting `null` devices).
+  - Step 3: Date validation: If `Deployment_End_Date` is provided, assert `Deployment_End_Date >= Deployment_Start_Date`.
+  - Step 4: Closure validation: If `Deployment_State == "Closed"`, assert `Deployment_End_Date` is not empty.
+  - Step 5: Rental Billing validation (prior to first billing): Enforce `Next_Billing_From` and `Next_Billing_To` (auto-defaulting only if `null` so manual user edits are preserved), assert `Next_Billing_To >= Next_Billing_From`, and set `Billing_Day` + `Next_Billing_Period`.
+  - Step 6: Hardware readiness check (Add Mode) & Double-Booking guard: Assert ready condition / valid state / matching custody, and prevent overlapping active deployments.
+  - Step 7: Summary Label generation: Format `Deployment_Summary` as `<First 2 Words> | <CU Serial> | <OV Serial>`.
 
 ### Workflow 4: On Form Submission Success
 - **File**: `scripts/07_deployments/form_deployments/4_Deployments_onsuccess.deluge` (delegates device sync to `scripts/functions/sync_deployment_devices.deluge`)
@@ -111,13 +136,13 @@ To enable fast, interactive operational workflows on active deployments without 
      - Behavior: Mandatory; pre-filled from `All_Deployments` report custom actions (`?Deployments=...`) or manually selected standalone; Deluge Lookup Filter: `Deployment_State != "Closed"`.
   2. **End Date** `[Date]`
      - Field Link Name: `End_Date`
-     - Behavior: Mandatory; defaults to `zoho.currentdate` on load; must be `>= Start_Date` of all selected deployments.
+     - Behavior: Mandatory; defaults to `zoho.currentdate` on load; must be `>= Deployment_Start_Date` of all selected deployments; populates `Deployments.Deployment_End_Date`.
   3. **Collected?** `[Decision Box]`
      - Field Link Name: `Collected`
      - Behavior: Defaults to `false`. Controls whether `Return_Office` is shown and whether devices move to `"Available in Stock"` at `Return_Office` or remain `"Idle with Customer"`.
   4. **Return Office** `[Lookup -> Offices, displaying Office_Name]`
      - Field Link Name: `Return_Office`
-     - Behavior: Hidden by default; dynamically displayed and mandatory when `Collected == true`.
+     - Behavior: Hidden by default; dynamically displayed, auto-filled to `"Bangalore Office"`, and mandatory when `Collected == true`.
   5. **Device Condition** `[Dropdown]`
      - Field Link Name: `Device_Condition`
      - Behavior: Always visible, mandatory, defaults to `"Disinfection Needed"` on load; Choices: `"Disinfection Needed"`, `"Retesting Needed"`, `"Repair Needed"`, `"6 - Ready Condition"`.
@@ -125,9 +150,9 @@ To enable fast, interactive operational workflows on active deployments without 
   - **On Load**: `scripts/07_deployments/stateless_close_deployments/1_Close_Deployments_onload.deluge`
     - Dynamically filters `Deployments` via Deluge to active records (`Deployment_State != "Closed"`), preserves eligible URL pre-fills (alerting if any closed IDs were excluded), defaults `End_Date` to `zoho.currentdate`, defaults `Device_Condition` to `"Disinfection Needed"` (always shown/enabled), and hides `Return_Office` unless `Collected == true`.
   - **On User Input (Collected?)**: `scripts/07_deployments/stateless_close_deployments/2_1_Close_Deployments_onuserinput_collected.deluge`
-    - Shows and enables `Return_Office` when `Collected == true`; hides and clears `Return_Office` when `Collected == false`.
+    - Shows, enables, and auto-fills `Return_Office` to `"Bangalore Office"` (when blank) if `Collected == true`; hides and clears `Return_Office` when `Collected == false`.
   - **On Click of Submit**: `scripts/07_deployments/stateless_close_deployments/5_1_Close_Deployments_onclick_submit.deluge` (delegates to `scripts/functions/handle_close_deployments.deluge`)
-    - Thin wrapper invokes `thisapp.handle_close_deployments(...)` inside `try-catch` error protection (`format_error_log`). Validates inputs (`Deployments`, `End_Date`, `Device_Condition`, and `Return_Office` when `Collected == true`), fetches selected deployments in 1 batch query, verifies `End_Date >= Start_Date`, marks each active deployment `"Closed"` with `End_Date`, collects all linked `Control_Unit` and `Overlay` IDs, and fetches affected `Devices` in 1 batch query. Sets `Device_Stage = input.Device_Condition` on all affected devices; if `Collected == true`, sets `Device_State = "Available in Stock"`, `Current_Customer = null`, and `Current_Office = input.Return_Office`; if `Collected == false`, sets `Device_State = "Idle with Customer"`, `Current_Office = null`, and preserves `Current_Customer`. Alerts only on validation/runtime error, and redirects silently to `All_Deployments` on success.
+    - Thin wrapper invokes `thisapp.handle_close_deployments(...)` inside `try-catch` error protection (`format_error_log`). Validates inputs (`Deployments`, `End_Date`, `Device_Condition`, and `Return_Office` when `Collected == true`), fetches selected deployments in 1 batch query, verifies `End_Date >= Deployment_Start_Date`, marks each active deployment `"Closed"` with `Deployment_End_Date`, preserves the full `Next_Billing_To` cycle end for both `Fixed Monthly` and `Pay Per Use` (clearing `Next_Billing_*` only if `End_Date < Next_Billing_From`), collects all linked `Control_Unit` and `Overlay` IDs, and fetches affected `Devices` in 1 batch query. Sets `Device_Stage = input.Device_Condition` on all affected devices; if `Collected == true`, sets `Device_State = "Available in Stock"`, `Current_Customer = null`, and `Current_Office = input.Return_Office`; if `Collected == false`, sets `Device_State = "Idle with Customer"`, `Current_Office = null`, and preserves `Current_Customer`. Alerts only on validation/runtime error, and redirects silently to `All_Deployments` on success.
 
 ### Report Custom Action Integration on `All_Deployments`
 - **Action 1 (Multiple Records)**: `Close Deployments` -> `scripts/07_deployments/report_all_deployments/5_1_All_Deployments_customaction_open_close_deployments.deluge` (`void open_close_deployments(Deployments selected_deployments)` — filters selected rows to `Deployment_State != "Closed"`, blocks if zero active rows remain)
@@ -150,7 +175,7 @@ To enable fast, interactive operational workflows on active deployments without 
      - Behavior: Disabled until `Deployment` is selected; auto-populated from `Deployment`; user-editable (can be swapped, added, or cleared if `Control_Unit` remains selected); Deluge Filter: `[current unit] + [Available in Stock] + [Idle with Customer at same Customer]`.
   4. **Date** `[Date]`
      - Field Link Name: `Swap_Date`
-     - Behavior: Mandatory; defaults to `zoho.currentdate` on load; must be `>= Start_Date` of the selected deployment.
+     - Behavior: Mandatory; defaults to `zoho.currentdate` on load; must be `>= Deployment_Start_Date` of the selected deployment.
   5. **Collected?** `[Decision Box]`
      - Field Link Name: `Collected`
      - Behavior: Hidden until an existing device is swapped out or removed; defaults to `false`. Controls visibility of `Return_Office` and whether swapped-out devices move to `"Available in Stock"` at `Return_Office` or remain `"Idle with Customer"`.
@@ -172,4 +197,4 @@ To enable fast, interactive operational workflows on active deployments without 
   - **On User Input (Collected?)**: `scripts/07_deployments/stateless_swap_devices/2_4_Swap_Devices_onuserinput_collected.deluge`
     - Shows and enables `Return_Office` when `Collected == true`; hides and clears `Return_Office` when `Collected == false`.
   - **On Click of Submit**: `scripts/07_deployments/stateless_swap_devices/5_1_Swap_Devices_onclick_submit.deluge` (delegates to `scripts/functions/handle_swap_devices.deluge`)
-    - Thin wrapper invokes `thisapp.handle_swap_devices(...)` inside `try-catch` error protection (`format_error_log`). Validates mandatory inputs (`Deployment`, at least one of `Control_Unit`/`Overlay`, `Swap_Date`), ensures a device change/addition/removal occurred, enforces `Device_Condition` (and `Return_Office` when `Collected == true`) only if an existing device is being swapped out, validates `Swap_Date >= Start_Date`, and validates replacement readiness (`"6 - Ready Condition"` & `"Available in Stock"`) plus no open deployment conflict. Closes the old deployment (`Deployment_State = "Closed"`, `End_Date = Swap_Date`), builds `Deployment_Summary`, inserts a new `Deployments` record inheriting `Customer` and `Deployment_State` with `Start_Date = Swap_Date`, and batch-updates `Devices`: swapped-out devices receive `Device_Stage = input.Device_Condition` and either `"Available in Stock"` / `Current_Customer = null` / `Current_Office = Return_Office` (when `Collected == true`) or `"Idle with Customer"` / `Current_Office = null` with `Current_Customer` preserved (when `Collected == false`), while new and retained devices are set to the active `Device_State`, `Current_Customer`, and `Current_Office = null`. Alerts only on validation/runtime error, and redirects silently to `All_Deployments` on success.
+    - Thin wrapper invokes `thisapp.handle_swap_devices(...)` inside `try-catch` error protection (`format_error_log`). Validates mandatory inputs (`Deployment`, at least one of `Control_Unit`/`Overlay`, `Swap_Date`), ensures a device change/addition/removal occurred, enforces `Device_Condition` (and `Return_Office` when `Collected == true`) only if an existing device is being swapped out, validates `Swap_Date >= Deployment_Start_Date`, and validates replacement readiness (`"6 - Ready Condition"` & `"Available in Stock"`) plus no open deployment conflict. Preserves full pending cycle on `Pay Per Use` (`Next_Billing_To` not truncated unless `Swap_Date < Next_Billing_From`) while scheduling the replacement row from `old_next_to + 1 day` (or `Swap_Date`), and carries `Fixed Monthly` billing forward seamlessly. Closes the old deployment (`Deployment_State = "Closed"`, `Deployment_End_Date = Swap_Date`), builds `Deployment_Summary`, inserts a new `Deployments` record inheriting `Customer` and `Deployment_State` with `Deployment_Start_Date = Swap_Date`, and batch-updates `Devices`: swapped-out devices receive `Device_Stage = input.Device_Condition` and either `"Available in Stock"` / `Current_Customer = null` / `Current_Office = Return_Office` (when `Collected == true`) or `"Idle with Customer"` / `Current_Office = null` with `Current_Customer` preserved (when `Collected == false`), while new and retained devices are set to the active `Device_State`, `Current_Customer`, and `Current_Office = null`. Alerts only on validation/runtime error, and redirects silently to `All_Deployments` on success.

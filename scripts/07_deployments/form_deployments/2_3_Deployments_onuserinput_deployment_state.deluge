@@ -3,32 +3,33 @@
 // Script Type  : Form Workflow (On User Input)
 // Trigger Hook : Created or Edited -> Field Actions -> Deployment_State -> On User Input
 // File Path    : scripts/07_deployments/form_deployments/2_3_Deployments_onuserinput_deployment_state.deluge
-// Fields Used  : [Deployment_State, End_Date, Start_Date, Billing_Mode, Rental_Rate,
-//                 GST_Amount, Invoice_Amount, Billing_Day, Next_Billing_From,
-//                 Next_Billing_To, Next_Billing_Period, Last_Billed_Period]
+// Fields Used  : [Deployment_State, Deployment_End_Date, Deployment_Start_Date,
+//                 Billing_Mode, Rental_Rate, GST_Amount, Invoice_Amount,
+//                 Billing_Day, Next_Billing_From, Next_Billing_To,
+//                 Next_Billing_Period, Last_Billed_Period]
 // Cross-Forms  : None
-// Purpose      : Handles UI transitions for Deployment_State: manages End_Date
-//                visibility and toggles commercial billing fields for Rental vs
-//                non-rental states (Demo / Idle), initializing Next_Billing_*
-//                when transitioning into Rental before first billing.
-// Optimization : Zero database queries. Runs in <2ms.
+// Purpose      : Handles UI transitions for Deployment_State: manages
+//                Deployment_End_Date visibility and toggles commercial billing
+//                fields for Rental vs Demo / Idle, defaulting Next_Billing_From
+//                and Next_Billing_To prior to first billing.
+// Optimization : Pure in-memory date math. Zero database queries. Runs in <2ms.
 // ==============================================================================
 
 if(input.Deployment_State == "Closed")
 {
-    show End_Date;
-    enable End_Date;
-    if(input.End_Date == null)
+    show Deployment_End_Date;
+    enable Deployment_End_Date;
+    if(input.Deployment_End_Date == null)
     {
-        input.End_Date = zoho.currentdate;
+        input.Deployment_End_Date = zoho.currentdate;
     }
 }
 else
 {
-    hide End_Date;
-    if(input.ID == null || input.End_Date == zoho.currentdate)
+    hide Deployment_End_Date;
+    if(input.ID == null || input.Deployment_End_Date == zoho.currentdate)
     {
-        input.End_Date = null;
+        input.Deployment_End_Date = null;
     }
     
     if(input.Deployment_State == "Rental")
@@ -38,12 +39,15 @@ else
         if(has_billed)
         {
             disable Billing_Mode;
+            disable Next_Billing_From;
+            disable Next_Billing_To;
         }
         else
         {
             enable Billing_Mode;
+            enable Next_Billing_From;
+            enable Next_Billing_To;
         }
-        show Next_Billing_Period;
         
         if(input.Billing_Mode == "Fixed Monthly")
         {
@@ -59,21 +63,56 @@ else
             hide Invoice_Amount;
         }
         
-        if(!has_billed && input.Start_Date != null && input.Billing_Mode != null && input.Billing_Mode != "")
+        if(input.Billing_Mode != null && input.Billing_Mode != "")
         {
-            anchor_day = input.Start_Date.getDay();
-            cycle = thisapp.compute_billing_period(input.Start_Date, input.Billing_Mode, anchor_day);
-            if(cycle.containKey("_error"))
+            show Next_Billing_From;
+            show Next_Billing_To;
+            show Next_Billing_Period;
+            
+            if(!has_billed)
             {
-                alert cycle.get("_error");
+                if(input.Next_Billing_From == null)
+                {
+                    if(input.Billing_Mode == "Pay Per Use")
+                    {
+                        input.Next_Billing_From = zoho.currentdate;
+                    }
+                    else if(input.Billing_Mode == "Fixed Monthly")
+                    {
+                        input.Next_Billing_From = input.Deployment_Start_Date;
+                    }
+                }
+                
+                if(input.Next_Billing_From != null)
+                {
+                    if(input.Next_Billing_To == null)
+                    {
+                        anchor_day = input.Next_Billing_From.getDay();
+                        cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, anchor_day);
+                        if(cycle.containKey("_error"))
+                        {
+                            alert cycle.get("_error");
+                        }
+                        else if(cycle.containKey("label"))
+                        {
+                            input.Billing_Day = anchor_day;
+                            input.Next_Billing_To = cycle.get("to");
+                            input.Next_Billing_Period = cycle.get("label");
+                        }
+                    }
+                    else
+                    {
+                        input.Billing_Day = input.Next_Billing_From.getDay();
+                        input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
+                    }
+                }
             }
-            else if(cycle.containKey("label"))
-            {
-                input.Billing_Day = anchor_day;
-                input.Next_Billing_From = cycle.get("from");
-                input.Next_Billing_To = cycle.get("to");
-                input.Next_Billing_Period = cycle.get("label");
-            }
+        }
+        else
+        {
+            hide Next_Billing_From;
+            hide Next_Billing_To;
+            hide Next_Billing_Period;
         }
     }
     else
@@ -82,6 +121,8 @@ else
         hide Rental_Rate;
         hide GST_Amount;
         hide Invoice_Amount;
+        hide Next_Billing_From;
+        hide Next_Billing_To;
         hide Next_Billing_Period;
         
         input.Billing_Mode = null;

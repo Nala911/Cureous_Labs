@@ -1,0 +1,32 @@
+// ==============================================================================
+// Module Name  : Deployments (Form Link Name: Deployments)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created or Edited -> Field Actions -> Next_Billing_To -> On User Input
+// File Path    : scripts/07_deployments/form_deployments/2_7_Deployments_onuserinput_next_billing_to.deluge
+// Fields Used  : [Next_Billing_From, Next_Billing_To, Next_Billing_Period,
+//                 Deployment_State, Last_Billed_Period]
+// Cross-Forms  : None
+// Purpose      : Validates Next_Billing_To >= Next_Billing_From and refreshes the
+//                Next_Billing_Period label when Next_Billing_To is edited by user.
+// Optimization : Pure string/date formatting. Zero database queries. Runs in <1ms.
+// ==============================================================================
+
+has_billed = (input.Last_Billed_Period != null && input.Last_Billed_Period != "");
+if(input.Deployment_State == "Rental" && !has_billed)
+{
+    if(input.Next_Billing_From != null && input.Next_Billing_To != null)
+    {
+        if(input.Next_Billing_To < input.Next_Billing_From)
+        {
+            alert "Invalid Billing Range: Next Billing To cannot be earlier than Next Billing From.";
+        }
+        else
+        {
+            input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
+        }
+    }
+    else
+    {
+        input.Next_Billing_Period = null;
+    }
+}

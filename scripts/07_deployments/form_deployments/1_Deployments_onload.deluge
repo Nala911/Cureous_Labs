@@ -3,7 +3,7 @@
 // Script Type  : Form Workflow (On Load)
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/07_deployments/form_deployments/1_Deployments_onload.deluge
-// Fields Used  : [Start_Date, End_Date, Customer, Control_Unit, Overlay,
+// Fields Used  : [Deployment_Start_Date, Deployment_End_Date, Customer, Control_Unit, Overlay,
 //                 Deployment_State, Deployment_Summary, Billing_Mode, Rental_Rate,
 //                 GST_Amount, Invoice_Amount, Billing_Day, Next_Billing_From,
 //                 Next_Billing_To, Next_Billing_Period, Last_Billed_Period,
@@ -12,15 +12,13 @@
 // Purpose      : Initializes Add/Edit UI state, filters ready devices in Add
 //                mode while preserving URL pre-fills, displays launch alerts,
 //                enforces audit locks on Closed records, and controls
-//                visibility/locking of Fixed Monthly & Pay Per Use billing fields.
+//                visibility/editability of Fixed Monthly & Pay Per Use billing fields.
 // Optimization : Two indexed list queries in Add mode only. Runs in <15ms.
 // ==============================================================================
 
 // Always hide internal system/anchor fields and lock computed outputs
 hide Deployment_Summary;
 hide Billing_Day;
-hide Next_Billing_From;
-hide Next_Billing_To;
 hide Return_Report;
 hide Launch_Alert;
 
@@ -65,29 +63,28 @@ disable Last_Billed_Period;
 
 if(input.ID == null)
 {
-    // 1. ADD Mode: Enable interactive deployment fields and hide End_Date / Last_Billed_Period
+    // 1. ADD Mode: Enable interactive deployment fields and hide Deployment_End_Date / Last_Billed_Period
     enable Customer;
     enable Control_Unit;
     enable Overlay;
-    enable Start_Date;
+    enable Deployment_Start_Date;
     enable Deployment_State;
     enable Billing_Mode;
     
     show Customer;
     show Control_Unit;
     show Overlay;
-    show Start_Date;
+    show Deployment_Start_Date;
     show Deployment_State;
     show Billing_Mode;
-    show Next_Billing_Period;
     
-    hide End_Date;
+    hide Deployment_End_Date;
     hide Last_Billed_Period;
     
-    // Auto-populate Start Date with today's date if empty
-    if(input.Start_Date == null)
+    // Auto-populate Deployment Start Date with today's date if empty
+    if(input.Deployment_Start_Date == null)
     {
-        input.Start_Date = zoho.currentdate;
+        input.Deployment_Start_Date = zoho.currentdate;
     }
     
     // Restrict initial Deployment State choices to Rental and Demo, defaulting to Rental
@@ -117,22 +114,56 @@ if(input.ID == null)
         hide Invoice_Amount;
     }
     
-    // Pre-compute initial billing period preview if Billing_Mode is already chosen
-    if(input.Deployment_State == "Rental" && input.Billing_Mode != null && input.Billing_Mode != "" && input.Start_Date != null)
+    // Initialize visible/editable billing date fields when Billing_Mode is already chosen
+    if(input.Deployment_State == "Rental" && input.Billing_Mode != null && input.Billing_Mode != "")
     {
-        anchor_day = input.Start_Date.getDay();
-        cycle = thisapp.compute_billing_period(input.Start_Date, input.Billing_Mode, anchor_day);
-        if(cycle.containKey("_error"))
+        show Next_Billing_From;
+        enable Next_Billing_From;
+        show Next_Billing_To;
+        enable Next_Billing_To;
+        show Next_Billing_Period;
+        
+        if(input.Next_Billing_From == null)
         {
-            alert cycle.get("_error");
+            if(input.Billing_Mode == "Pay Per Use")
+            {
+                input.Next_Billing_From = zoho.currentdate;
+            }
+            else if(input.Billing_Mode == "Fixed Monthly")
+            {
+                input.Next_Billing_From = input.Deployment_Start_Date;
+            }
         }
-        else if(cycle.containKey("label"))
+        
+        if(input.Next_Billing_From != null)
         {
-            input.Billing_Day = anchor_day;
-            input.Next_Billing_From = cycle.get("from");
-            input.Next_Billing_To = cycle.get("to");
-            input.Next_Billing_Period = cycle.get("label");
+            if(input.Next_Billing_To == null)
+            {
+                anchor_day = input.Next_Billing_From.getDay();
+                cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, anchor_day);
+                if(cycle.containKey("_error"))
+                {
+                    alert cycle.get("_error");
+                }
+                else if(cycle.containKey("label"))
+                {
+                    input.Billing_Day = anchor_day;
+                    input.Next_Billing_To = cycle.get("to");
+                    input.Next_Billing_Period = cycle.get("label");
+                }
+            }
+            else
+            {
+                input.Billing_Day = input.Next_Billing_From.getDay();
+                input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
+            }
         }
+    }
+    else
+    {
+        hide Next_Billing_From;
+        hide Next_Billing_To;
+        hide Next_Billing_Period;
     }
     
     // Filter Control Unit & Overlay options to Ready Condition & Available in Stock / Idle with Customer, preserving URL pre-fills
@@ -166,15 +197,17 @@ else
     // 2. EDIT Mode: Audit lock if deployment is already closed
     if(input.Deployment_State == "Closed")
     {
-        show End_Date;
+        show Deployment_End_Date;
         disable Customer;
         disable Control_Unit;
         disable Overlay;
-        disable Start_Date;
-        disable End_Date;
+        disable Deployment_Start_Date;
+        disable Deployment_End_Date;
         disable Deployment_State;
         disable Billing_Mode;
         disable Rental_Rate;
+        disable Next_Billing_From;
+        disable Next_Billing_To;
         
         if(input.Billing_Mode != null && input.Billing_Mode != "")
         {
@@ -196,6 +229,24 @@ else
             hide Rental_Rate;
             hide GST_Amount;
             hide Invoice_Amount;
+        }
+        
+        if(input.Next_Billing_From != null)
+        {
+            show Next_Billing_From;
+        }
+        else
+        {
+            hide Next_Billing_From;
+        }
+        
+        if(input.Next_Billing_To != null)
+        {
+            show Next_Billing_To;
+        }
+        else
+        {
+            hide Next_Billing_To;
         }
         
         if(input.Next_Billing_Period != null && input.Next_Billing_Period != "")
@@ -223,17 +274,17 @@ else
         disable Customer;
         disable Control_Unit;
         disable Overlay;
-        enable Start_Date;
+        enable Deployment_Start_Date;
         enable Deployment_State;
         
-        if(input.End_Date != null)
+        if(input.Deployment_End_Date != null)
         {
-            show End_Date;
-            enable End_Date;
+            show Deployment_End_Date;
+            enable Deployment_End_Date;
         }
         else
         {
-            hide End_Date;
+            hide Deployment_End_Date;
         }
         
         // Expose active lifecycle choices in Edit mode (closures flow through Close_Deployments)
@@ -266,12 +317,28 @@ else
             if(has_billed)
             {
                 disable Billing_Mode;
+                disable Next_Billing_From;
+                disable Next_Billing_To;
             }
             else
             {
                 enable Billing_Mode;
+                enable Next_Billing_From;
+                enable Next_Billing_To;
             }
-            show Next_Billing_Period;
+            
+            if(input.Billing_Mode != null && input.Billing_Mode != "")
+            {
+                show Next_Billing_From;
+                show Next_Billing_To;
+                show Next_Billing_Period;
+            }
+            else
+            {
+                hide Next_Billing_From;
+                hide Next_Billing_To;
+                hide Next_Billing_Period;
+            }
             
             if(input.Billing_Mode == "Fixed Monthly")
             {
@@ -293,6 +360,8 @@ else
             hide Rental_Rate;
             hide GST_Amount;
             hide Invoice_Amount;
+            hide Next_Billing_From;
+            hide Next_Billing_To;
             hide Next_Billing_Period;
         }
     }

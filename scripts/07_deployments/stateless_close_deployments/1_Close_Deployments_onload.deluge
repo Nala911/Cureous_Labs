@@ -4,7 +4,7 @@
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_close_deployments/1_Close_Deployments_onload.deluge
 // Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition]
-// Cross-Forms  : [Deployments]
+// Cross-Forms  : [Deployments, Offices]
 // Purpose      : Dynamically filters Deployments lookup via Deluge to active
 //                records (Deployment_State != "Closed") while preserving valid
 //                URL pre-fills, defaults End_Date and Device_Condition, and hides
@@ -63,6 +63,14 @@ if(input.Collected == true)
 {
     show Return_Office;
     enable Return_Office;
+    if(input.Return_Office == null)
+    {
+        blr_office = Offices[Office_Name == "Bangalore Office"];
+        if(blr_office != null)
+        {
+            input.Return_Office = blr_office.ID;
+        }
+    }
 }
 else
 {
