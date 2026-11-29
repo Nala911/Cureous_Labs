@@ -1,0 +1,39 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Deployment Filter Helper)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Mark_Deployments_Billed On Load & On User Input
+// File Path    : scripts/functions/get_pending_deployment_ids.deluge
+// Fields Used  : [ID, Customer, Billing_Mode, Next_Billing_From]
+// Cross-Forms  : [Deployments]
+// Purpose      : Returns typed list of Deployment IDs with a pending billing
+//                period (Next_Billing_From != null) filtered by optional
+//                Customer, Billing_Mode_Filter, and Show_Due_Only flag,
+//                sorted by Next_Billing_From ascending.
+// Optimization : Single indexed query on Deployments. Returns native list.
+// ==============================================================================
+
+list get_pending_deployment_ids(int customer_id, string mode_filter, bool due_only)
+{
+    eligible_ids = list();
+    try
+    {
+        today_dt = zoho.currentdate;
+        for each dep in Deployments[Next_Billing_From != null] sort by Next_Billing_From asc
+        {
+            cust_ok = (customer_id == null || dep.Customer == customer_id);
+            mode_ok = (mode_filter == null || mode_filter == "" || mode_filter == "All" || dep.Billing_Mode == mode_filter);
+            due_ok = (due_only != true || (dep.Next_Billing_From != null && dep.Next_Billing_From <= today_dt));
+            if(cust_ok && mode_ok && due_ok)
+            {
+                eligible_ids.add(dep.ID);
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "Customer=" + customer_id + " | Mode=" + mode_filter + " | DueOnly=" + due_only;
+        err_msg = thisapp.format_error_log("get_pending_deployment_ids", "scripts/functions/get_pending_deployment_ids.deluge", "Mark_Deployments_Billed -> Filter", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+        info err_msg;
+    }
+    return eligible_ids;
+}

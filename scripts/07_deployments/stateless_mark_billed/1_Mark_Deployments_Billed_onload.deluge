@@ -3,52 +3,132 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
-// Fields Used  : [Deployments, Billing_Action]
-// Cross-Forms  : [Deployments]
-// Purpose      : Dynamically filters Deployments lookup to records with a pending
-//                billing period (Next_Billing_From != null) while preserving valid
-//                URL pre-fills, and defaults Billing_Action to Invoice Created.
-// Optimization : Single indexed list query on Deployments. Runs in <10ms.
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Pending_Preview,
+//                 Deployments, Billing_Action, Books_Invoice_Ref]
+// Cross-Forms  : [Deployments, Customers]
+// Purpose      : Initializes defaults, populates Customer choices with pending
+//                customers, preserves URL-selected Deployments (fixing pre-fill
+//                parity without .toList() bugs), auto-fills Customer when URL rows
+//                share one customer, and shows/hides the modern HTML table preview
+//                based on whether a Customer is selected.
+// Optimization : Uses typed list functions; zero loop queries.
 // ==============================================================================
 
-// 1. Filter Deployments multi-select lookup to records with a pending billing period
-pre_selected = input.Deployments;
-pending_dep_ids = Deployments[Next_Billing_From != null].ID.getAll();
-
-clear Deployments;
-if(pending_dep_ids.size() > 0)
+// 1. Default Billing_Mode_Filter, Show_Due_Only, and Billing_Action upfront
+if(input.Billing_Mode_Filter == null || input.Billing_Mode_Filter == "")
 {
-    Deployments:ui.add(pending_dep_ids);
+    input.Billing_Mode_Filter = "All";
+}
+is_due = (input.Show_Due_Only == true);
+
+if(input.Billing_Action == null || input.Billing_Action == "")
+{
+    input.Billing_Action = "Invoice Created";
+}
+
+if(input.Billing_Action == "No Usage (Skip Pay Per Use Period)")
+{
+    hide Books_Invoice_Ref;
+    input.Books_Invoice_Ref = "";
 }
 else
 {
-    alert "No deployments currently have a pending billing period.";
+    show Books_Invoice_Ref;
+    enable Books_Invoice_Ref;
 }
 
-if(pre_selected != null && !pre_selected.isEmpty())
+// 2. Capture URL pre-selected Deployment IDs before clearing UI choices
+pre_ids = list();
+if(input.Deployments != null)
 {
-    kept_ids = list();
-    skipped_count = 0;
-    for each dep_id in pre_selected
+    for each pre_id in input.Deployments
     {
-        if(pending_dep_ids.contains(dep_id))
+        if(pre_id != null)
         {
-            kept_ids.add(dep_id);
-        }
-        else
-        {
-            skipped_count = skipped_count + 1;
+            pre_ids.add(pre_id);
         }
     }
-    input.Deployments = kept_ids;
+}
+
+// 3. Populate Customer choices (sorted alphabetically for pending accounts)
+cust_ids = thisapp.get_pending_billing_customers();
+clear Customer;
+if(cust_ids.size() > 0)
+{
+    Customer:ui.add(cust_ids);
+}
+
+// 4. Resolve single common customer from pre-filled URL rows (if applicable)
+resolved_cust_id = input.Customer;
+if(resolved_cust_id == null && pre_ids.size() > 0)
+{
+    common_cust = null;
+    multi_cust = false;
+    for each p_dep in Deployments[ID in pre_ids]
+    {
+        if(p_dep.Next_Billing_From != null && p_dep.Customer != null && !multi_cust)
+        {
+            if(common_cust == null)
+            {
+                common_cust = p_dep.Customer;
+            }
+            else if(common_cust != p_dep.Customer)
+            {
+                multi_cust = true;
+            }
+        }
+    }
+    if(!multi_cust && common_cust != null)
+    {
+        resolved_cust_id = common_cust;
+    }
+}
+
+// 5. Filter Deployments choices and retain valid URL pre-selected rows
+eligible_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, input.Billing_Mode_Filter, is_due);
+clear Deployments;
+if(eligible_ids.size() > 0)
+{
+    Deployments:ui.add(eligible_ids);
+}
+
+kept_ids = list();
+for each pid in pre_ids
+{
+    if(eligible_ids.contains(pid))
+    {
+        kept_ids.add(pid);
+    }
+}
+input.Deployments = kept_ids;
+
+if(resolved_cust_id != null)
+{
+    input.Customer = resolved_cust_id;
+}
+
+// 6. Render modern HTML Pending_Preview only when Customer is selected
+if(resolved_cust_id != null)
+{
+    show Pending_Preview;
+    input.Pending_Preview = thisapp.render_pending_billing_table(eligible_ids, kept_ids);
+}
+else
+{
+    input.Pending_Preview = "";
+    hide Pending_Preview;
+}
+
+// 7. Alert only if zero pending deployments exist or invalid URL IDs were skipped
+if(cust_ids.size() == 0 && eligible_ids.size() == 0)
+{
+    alert "No deployments currently have a pending billing period.";
+}
+else if(pre_ids.size() > 0)
+{
+    skipped_count = pre_ids.size() - kept_ids.size();
     if(skipped_count > 0)
     {
         alert "Excluded " + skipped_count + " deployment(s) with no pending billing period.";
     }
-}
-
-// 2. Default Billing_Action to Invoice Created
-if(input.Billing_Action == null || input.Billing_Action == "")
-{
-    input.Billing_Action = "Invoice Created";
 }

@@ -1,0 +1,54 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Form Link Name: Mark_Deployments_Billed)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Customer -> On User Input
+// File Path    : scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Pending_Preview]
+// Cross-Forms  : [Deployments]
+// Purpose      : Refreshes Deployments multi-select choices for the selected
+//                Customer and renders Pending_Preview HTML table when a Customer
+//                is selected (or hides Pending_Preview when Customer is cleared).
+// Optimization : Delegates to typed helper functions; zero loop queries.
+// ==============================================================================
+
+sel_list = list();
+if(input.Deployments != null)
+{
+    for each s_id in input.Deployments
+    {
+        if(s_id != null)
+        {
+            sel_list.add(s_id);
+        }
+    }
+}
+
+is_due = (input.Show_Due_Only == true);
+eligible_ids = thisapp.get_pending_deployment_ids(input.Customer, input.Billing_Mode_Filter, is_due);
+
+clear Deployments;
+if(eligible_ids.size() > 0)
+{
+    Deployments:ui.add(eligible_ids);
+}
+
+kept_ids = list();
+for each sid in sel_list
+{
+    if(eligible_ids.contains(sid))
+    {
+        kept_ids.add(sid);
+    }
+}
+input.Deployments = kept_ids;
+
+if(input.Customer != null)
+{
+    show Pending_Preview;
+    input.Pending_Preview = thisapp.render_pending_billing_table(eligible_ids, kept_ids);
+}
+else
+{
+    input.Pending_Preview = "";
+    hide Pending_Preview;
+}

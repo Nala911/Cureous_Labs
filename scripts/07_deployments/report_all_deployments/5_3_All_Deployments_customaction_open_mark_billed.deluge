@@ -28,19 +28,19 @@ void open_mark_deployments_billed(Deployments selected_deployments)
             }
         }
         
-        // 2. Open Mark_Deployments_Billed (pre-filled if eligible rows exist)
+        // 2. Open Mark_Deployments_Billed (wide modal for horizontal preview table)
         if(pending_ids.size() == 0)
         {
-            openUrl("#Form:Mark_Deployments_Billed", "popup window", "height=520px,width=680px");
+            openUrl("#Form:Mark_Deployments_Billed", "popup window", "height=780px,width=1080px");
         }
         else
         {
-            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + pending_ids, "popup window", "height=520px,width=680px");
+            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + pending_ids, "popup window", "height=780px,width=1080px");
         }
     }
     catch (e)
     {
         err_log = thisapp.format_error_log("open_mark_deployments_billed", "scripts/07_deployments/report_all_deployments/5_3_All_Deployments_customaction_open_mark_billed.deluge", "All_Deployments -> Mark as Billed", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
-        alert err_log;
+        info err_log;
     }
 }

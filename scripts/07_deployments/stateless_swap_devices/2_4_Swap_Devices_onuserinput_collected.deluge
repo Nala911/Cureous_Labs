@@ -4,16 +4,25 @@
 // Trigger Hook : Field Actions -> Collected -> On User Input
 // File Path    : scripts/07_deployments/stateless_swap_devices/2_4_Swap_Devices_onuserinput_collected.deluge
 // Fields Used  : [Collected, Return_Office]
-// Cross-Forms  : None
-// Purpose      : Dynamically shows and enables Return_Office when Collected? is
-//                checked, or hides and clears Return_Office when unchecked.
-// Optimization : Zero database queries. Runs in <1ms.
+// Cross-Forms  : [Offices]
+// Purpose      : Dynamically shows, enables, and auto-fills Return_Office to
+//                "Bangalore Office" when Collected? is checked, or hides and
+//                clears Return_Office when unchecked.
+// Optimization : Single indexed lookup on Offices only when Collected? is checked.
 // ==============================================================================
 
 if(input.Collected == true)
 {
     show Return_Office;
     enable Return_Office;
+    if(input.Return_Office == null)
+    {
+        blr_office = Offices[Office_Name == "Bangalore Office"];
+        if(blr_office != null)
+        {
+            input.Return_Office = blr_office.ID;
+        }
+    }
 }
 else
 {

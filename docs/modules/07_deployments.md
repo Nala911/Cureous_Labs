@@ -126,6 +126,7 @@ To enable fast, interactive operational workflows on active deployments without 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Close Deployments** | `All_Deployments` -> Multiple Records | Always | `open_close_deployments(Deployments selected_deployments)` *(Namespace: `deployments_actions`)* | `Close_Deployments` | `scripts/07_deployments/stateless_close_deployments/` |
 | **Swap Devices** | `All_Deployments` -> Multiple Records | Always *(Single active row validated in script)* | `open_swap_devices(Deployments selected_deployments)` *(Namespace: `deployments_actions`)* | `Swap_Devices` | `scripts/07_deployments/stateless_swap_devices/` |
+| **Mark as Billed** | `All_Deployments` -> Multiple Records | Always | `open_mark_deployments_billed(Deployments selected_deployments)` *(Namespace: `deployments_actions`)* | `Mark_Deployments_Billed` | `scripts/07_deployments/stateless_mark_billed/` |
 
 ### Utility: Close Deployments (`Close_Deployments`)
 - **Form Type**: Stateless Form (No record storage; executes Deluge on submit)
@@ -156,7 +157,8 @@ To enable fast, interactive operational workflows on active deployments without 
 
 ### Report Custom Action Integration on `All_Deployments`
 - **Action 1 (Multiple Records)**: `Close Deployments` -> `scripts/07_deployments/report_all_deployments/5_1_All_Deployments_customaction_open_close_deployments.deluge` (`void open_close_deployments(Deployments selected_deployments)` — filters selected rows to `Deployment_State != "Closed"`, blocks if zero active rows remain)
-- **Action 2 (Multiple Records)**: `Swap Devices` -> `scripts/07_deployments/report_all_deployments/5_2_All_Deployments_customaction_open_swap_devices.deluge` (`void open_swap_devices(Deployments selected_deployments)` — validates single active row)
+- **Action 2 (Multiple Records)**: `Swap Devices` -> `scripts/07_deployments/report_all_deployments/5_2_All_Deployments_customaction_open_swap_devices.deluge` (`void open_swap_devices(Deployments selected_deployments)` — pre-fills `Swap_Devices` when 1 row is selected, or opens standalone picker; closed rows are alerted in `Swap_Devices` On Load)
+- **Action 3 (Multiple Records)**: `Mark as Billed` -> `scripts/07_deployments/report_all_deployments/5_3_All_Deployments_customaction_open_mark_billed.deluge` (`void open_mark_deployments_billed(Deployments selected_deployments)` — filters selected rows to `Next_Billing_From != null` and launches `Mark_Deployments_Billed`)
 
 ---
 
@@ -181,7 +183,7 @@ To enable fast, interactive operational workflows on active deployments without 
      - Behavior: Hidden until an existing device is swapped out or removed; defaults to `false`. Controls visibility of `Return_Office` and whether swapped-out devices move to `"Available in Stock"` at `Return_Office` or remain `"Idle with Customer"`.
   6. **Return Office** `[Lookup -> Offices, displaying Office_Name]`
      - Field Link Name: `Return_Office`
-     - Behavior: Hidden by default; dynamically displayed and mandatory when a device is swapped out and `Collected == true`.
+     - Behavior: Hidden by default; dynamically displayed, auto-filled to `"Bangalore Office"`, and mandatory when a device is swapped out and `Collected == true`.
   7. **Device Condition** `[Dropdown]`
      - Field Link Name: `Device_Condition`
      - Behavior: Hidden until an existing device is swapped out or removed; mandatory when swapping out a device; defaults to `"Disinfection Needed"`; Choices: `"Disinfection Needed"`, `"Retesting Needed"`, `"Repair Needed"`, `"6 - Ready Condition"`.
@@ -195,6 +197,49 @@ To enable fast, interactive operational workflows on active deployments without 
   - **On User Input (Overlay)**: `scripts/07_deployments/stateless_swap_devices/2_3_Swap_Devices_onuserinput_overlay.deluge`
     - Validates `Device_Type == "Overlay"`. If differing from the source deployment's unit, enforces `"6 - Ready Condition"`, `"Available in Stock"`, and no active open deployment conflict (`ID != input.Deployment`), reverting invalid selections cleanly to the retained unit. Reveals `Collected?` and `Device_Condition` only when an existing unit is replaced or removed.
   - **On User Input (Collected?)**: `scripts/07_deployments/stateless_swap_devices/2_4_Swap_Devices_onuserinput_collected.deluge`
-    - Shows and enables `Return_Office` when `Collected == true`; hides and clears `Return_Office` when `Collected == false`.
+    - Shows, enables, and auto-fills `Return_Office` to `"Bangalore Office"` (when blank) if `Collected == true`; hides and clears `Return_Office` when `Collected == false`.
   - **On Click of Submit**: `scripts/07_deployments/stateless_swap_devices/5_1_Swap_Devices_onclick_submit.deluge` (delegates to `scripts/functions/handle_swap_devices.deluge`)
     - Thin wrapper invokes `thisapp.handle_swap_devices(...)` inside `try-catch` error protection (`format_error_log`). Validates mandatory inputs (`Deployment`, at least one of `Control_Unit`/`Overlay`, `Swap_Date`), ensures a device change/addition/removal occurred, enforces `Device_Condition` (and `Return_Office` when `Collected == true`) only if an existing device is being swapped out, validates `Swap_Date >= Deployment_Start_Date`, and validates replacement readiness (`"6 - Ready Condition"` & `"Available in Stock"`) plus no open deployment conflict. Preserves full pending cycle on `Pay Per Use` (`Next_Billing_To` not truncated unless `Swap_Date < Next_Billing_From`) while scheduling the replacement row from `old_next_to + 1 day` (or `Swap_Date`), and carries `Fixed Monthly` billing forward seamlessly. Closes the old deployment (`Deployment_State = "Closed"`, `Deployment_End_Date = Swap_Date`), builds `Deployment_Summary`, inserts a new `Deployments` record inheriting `Customer` and `Deployment_State` with `Deployment_Start_Date = Swap_Date`, and batch-updates `Devices`: swapped-out devices receive `Device_Stage = input.Device_Condition` and either `"Available in Stock"` / `Current_Customer = null` / `Current_Office = Return_Office` (when `Collected == true`) or `"Idle with Customer"` / `Current_Office = null` with `Current_Customer` preserved (when `Collected == false`), while new and retained devices are set to the active `Device_State`, `Current_Customer`, and `Current_Office = null`. Alerts only on validation/runtime error, and redirects silently to `All_Deployments` on success.
+
+---
+
+### Utility: Mark Deployments Billed (`Mark_Deployments_Billed`)
+- **Form Type**: Stateless Form (No record storage; executes Deluge on submit)
+- **Form Link Name**: `Mark_Deployments_Billed`
+- **Fields**:
+  1. **Customer** `[Lookup -> Customers, displaying Customer_Name]`
+     - Field Link Name: `Customer`
+     - Behavior: Optional; filtered on load to customers who currently have at least one unbilled deployment (`Next_Billing_From != null`), sorted alphabetically. Automatically pre-filled on load if URL-selected rows all belong to a single customer.
+  2. **Billing Mode Filter** `[Dropdown]`
+     - Field Link Name: `Billing_Mode_Filter`
+     - Behavior: Defaults to `"All"`; Choices: `"All"`, `"Pay Per Use"`, `"Fixed Monthly"`.
+  3. **Show Due Only?** `[Decision Box]`
+     - Field Link Name: `Show_Due_Only`
+     - Behavior: Defaults to `false`. When checked, restricts choices and preview to cycles where `Next_Billing_From <= Today`.
+  4. **Pending Deployments Preview** `[Add Notes]`
+     - Field Link Name: `Pending_Preview`
+     - Behavior: Hidden until a `Customer` is selected. Dynamically renders a modern, horizontal HTML table with column headers (`Sel`, `Devices`, `Billing Mode`, `State`, `Billing Period`, `Amount`, `Schedule`) showing matching unbilled deployments (including `"Closed"` deployments awaiting final settlement) and live selection badges.
+  5. **Deployments** `[Lookup -> Deployments, displaying Deployment_Summary - Multi-Select]`
+     - Field Link Name: `Deployments`
+     - Behavior: Mandatory; dynamically populated via Deluge matching `Next_Billing_From != null` plus active `Customer`, `Billing_Mode_Filter`, and `Show_Due_Only` filters while preserving eligible selections.
+  6. **Billing Action** `[Dropdown / Radio]`
+     - Field Link Name: `Billing_Action`
+     - Behavior: Mandatory; defaults to `"Invoice Created"`; Choices: `"Invoice Created"`, `"No Usage (Skip Pay Per Use Period)"`.
+  7. **Books Invoice #** `[Single Line]`
+     - Field Link Name: `Books_Invoice_Ref`
+     - Behavior: Optional; shown & enabled only when `Billing_Action == "Invoice Created"`; appended cleanly to `Deployments.Last_Billed_Period` on submit.
+- **Workflows**:
+  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers`, `get_pending_deployment_ids`, and `render_pending_billing_table`)
+    - Defaults `Billing_Mode_Filter = "All"`, `Show_Due_Only = false`, and `Billing_Action = "Invoice Created"`, populates `Customer` choices with pending customers (auto-filling `Customer` if URL pre-fill shares one customer), preserves pre-filled `Deployments`, shows modern HTML `Pending_Preview` table only when `Customer` is selected, and hides `Books_Invoice_Ref` if skipping usage.
+  - **On User Input (Customer)**: `scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge`
+    - Re-filters `Deployments` lookup and shows/renders the modern HTML `Pending_Preview` table when a `Customer` is selected (or hides/clears it when cleared).
+  - **On User Input (Billing Mode Filter)**: `scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge`
+    - Re-filters `Deployments` lookup and refreshes `Pending_Preview` by billing mode (when `Customer` is selected), resetting `"No Usage..."` to `"Invoice Created"` if `"Fixed Monthly"` is chosen.
+  - **On User Input (Show Due Only?)**: `scripts/07_deployments/stateless_mark_billed/2_3_Mark_Deployments_Billed_onuserinput_show_due_only.deluge`
+    - Re-filters `Deployments` lookup and refreshes `Pending_Preview` (when `Customer` is selected) between all unbilled cycles vs due/past cycles (`Next_Billing_From <= Today`).
+  - **On User Input (Deployments)**: `scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge`
+    - Refreshes `Pending_Preview` row selection badges live (when `Customer` is selected) without resetting the `Deployments` lookup focus.
+  - **On User Input (Billing Action)**: `scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge`
+    - Shows/enables `Books_Invoice_Ref` for `"Invoice Created"` and hides/clears it for `"No Usage (Skip Pay Per Use Period)"`.
+  - **On Click of Submit**: `scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge` (delegates to `scripts/functions/handle_mark_deployments_billed.deluge`)
+    - Invokes `thisapp.handle_mark_deployments_billed(...)` inside `try-catch` (`format_error_log`). Records `Last_Billed_Period` (with optional `Books_Invoice_Ref` or `"No Usage (...)"`), clears `Next_Billing_*` on `"Closed"` rows, and advances `Next_Billing_From`, `Next_Billing_To`, and `Next_Billing_Period` via `advance_billing_period` on active rentals. Redirects silently to `All_Deployments` on success.

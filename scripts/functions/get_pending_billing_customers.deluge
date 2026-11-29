@@ -1,0 +1,43 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Customer Picker Helper)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Mark_Deployments_Billed -> On Load
+// File Path    : scripts/functions/get_pending_billing_customers.deluge
+// Fields Used  : [Customer, Next_Billing_From, Customer_Name]
+// Cross-Forms  : [Deployments, Customers]
+// Purpose      : Returns an alphabetically sorted list of Customer IDs that
+//                currently have at least one deployment with a pending billing
+//                period (Next_Billing_From != null).
+// Optimization : Two indexed list queries total. Zero loop queries.
+// ==============================================================================
+
+list get_pending_billing_customers()
+{
+    sorted_cust_ids = list();
+    try
+    {
+        raw_cust_ids = list();
+        seen_map = map();
+        for each dep in Deployments[Next_Billing_From != null]
+        {
+            if(dep.Customer != null && !seen_map.containKey(dep.Customer))
+            {
+                seen_map.put(dep.Customer, true);
+                raw_cust_ids.add(dep.Customer);
+            }
+        }
+        if(raw_cust_ids.size() > 0)
+        {
+            for each c_rec in Customers[ID in raw_cust_ids] sort by Customer_Name asc
+            {
+                sorted_cust_ids.add(c_rec.ID);
+            }
+        }
+    }
+    catch (e)
+    {
+        err_msg = thisapp.format_error_log("get_pending_billing_customers", "scripts/functions/get_pending_billing_customers.deluge", "Mark_Deployments_Billed -> On Load", "" + e.lineNo, "" + e.type, "" + e.message, "");
+        info err_msg;
+    }
+    return sorted_cust_ids;
+}
