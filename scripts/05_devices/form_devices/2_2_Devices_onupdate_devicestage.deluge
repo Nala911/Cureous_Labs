@@ -3,7 +3,7 @@
 // Script Type  : Field Update Workflow (On Update)
 // Trigger Hook : Edited -> Field Actions -> Device_Stage -> On Update
 // File Path    : scripts/05_devices/form_devices/2_2_Devices_onupdate_devicestage.deluge
-// Fields Used  : [Serial_Number, Device_Type, Device_Stage]
+// Fields Used  : [Serial_Number, Device_Type, Device_Stage, Mfg_Date]
 // Cross-Forms  : None
 // Purpose      : Auto-harmonizes hardware-specific Stages 1 and 2 during
 //                individual and bulk edits. Shared stages (0, 3, 4, 5, 6, and
@@ -52,5 +52,11 @@ if(input.Device_Stage != null && input.Device_Stage != "")
         {
             input.Device_Stage = "2 - CU Subsystems Assembled";
         }
+    }
+    
+    // 3. First-time Ready Condition stamps immutable Mfg_Date
+    if(input.Device_Stage == "6 - Ready Condition" && input.Mfg_Date == null)
+    {
+        input.Mfg_Date = zoho.currentdate;
     }
 }

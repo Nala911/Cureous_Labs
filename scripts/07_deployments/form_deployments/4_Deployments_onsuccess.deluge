@@ -6,20 +6,23 @@
 // Fields Used  : [Deployment_State, Customer, Control_Unit, Overlay, Return_Report]
 // Cross-Forms  : [Devices]
 // Purpose      : Synchronizes physical asset master records in Devices via
-//                sync_deployment_devices (try-catch protected), alerts only on
-//                error, and returns cleanly to All_Devices or All_Deployments.
+//                sync_deployment_devices (try-catch protected), logs any error
+//                with info (On Success forbids alert), refreshes parent window &
+//                closes modal when opened from All_Devices popup, or redirects
+//                to All_Deployments standalone.
 // Optimization : Delegates updates to standalone function.
 // ==============================================================================
 
 err = thisapp.sync_deployment_devices(input.Deployment_State, input.Customer, input.Control_Unit, input.Overlay);
 if(err != "")
 {
-    alert err;
+    info err;
 }
 
 if(input.Return_Report == "All_Devices")
 {
-    openUrl("#Report:All_Devices", "parent window");
+    openUrl("#Script:page.parent.refresh", "parent window");
+    openUrl("#Script:page.close", "same window");
 }
 else
 {

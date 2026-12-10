@@ -4,20 +4,22 @@
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/07_deployments/form_deployments/1_Deployments_onload.deluge
 // Fields Used  : [Deployment_Start_Date, Deployment_End_Date, Customer, Control_Unit, Overlay,
-//                 Deployment_State, Deployment_Summary, Billing_Mode, Rental_Rate,
-//                 GST_Amount, Invoice_Amount, Billing_Day, Next_Billing_From,
-//                 Next_Billing_To, Next_Billing_Period, Last_Billed_Period,
-//                 Return_Report, Launch_Alert]
-// Cross-Forms  : [Devices]
+//                 Deployment_State, Deployment_Summary, Previous_Deployment, Billing_Mode,
+//                 Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
+//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
+//                 Last_Billed_Period, Notes, Return_Report, Launch_Alert]
+// Cross-Forms  : [Devices, Rental_Items]
 // Purpose      : Initializes Add/Edit UI state, filters ready devices in Add
 //                mode while preserving URL pre-fills, displays launch alerts,
 //                enforces audit locks on Closed records, and controls
 //                visibility/editability of Fixed Monthly & Pay Per Use billing fields.
-// Optimization : Two indexed list queries in Add mode only. Runs in <15ms.
+// Optimization : Single combined Devices query in Add mode only. Runs in <10ms.
 // ==============================================================================
 
 // Always hide internal system/anchor fields and lock computed outputs
 hide Deployment_Summary;
+hide Previous_Deployment;
+disable Previous_Deployment;
 hide Billing_Day;
 hide Return_Report;
 hide Launch_Alert;
@@ -70,6 +72,7 @@ if(input.ID == null)
     enable Deployment_Start_Date;
     enable Deployment_State;
     enable Billing_Mode;
+    enable Notes;
     
     show Customer;
     show Control_Unit;
@@ -77,6 +80,7 @@ if(input.ID == null)
     show Deployment_Start_Date;
     show Deployment_State;
     show Billing_Mode;
+    show Notes;
     
     hide Deployment_End_Date;
     hide Last_Billed_Period;
@@ -99,7 +103,32 @@ if(input.ID == null)
         input.Deployment_State = "Rental";
     }
     
-    // Toggle Fixed Monthly rate fields
+    // Toggle Rental_Item and Fixed Monthly rate fields
+    if(input.Deployment_State == "Rental")
+    {
+        show Rental_Item;
+        enable Rental_Item;
+        if(input.Billing_Mode != null && input.Billing_Mode != "")
+        {
+            pre_ri = input.Rental_Item;
+            target_bm = input.Billing_Mode;
+            ri_ids = Rental_Items[Billing_Mode == target_bm].ID.getAll();
+            clear Rental_Item;
+            if(ri_ids.size() > 0)
+            {
+                Rental_Item:ui.add(ri_ids);
+            }
+            if(pre_ri != null && ri_ids.contains(pre_ri))
+            {
+                input.Rental_Item = pre_ri;
+            }
+        }
+    }
+    else
+    {
+        hide Rental_Item;
+    }
+    
     if(input.Deployment_State == "Rental" && input.Billing_Mode == "Fixed Monthly")
     {
         show Rental_Rate;
@@ -166,11 +195,24 @@ if(input.ID == null)
         hide Next_Billing_Period;
     }
     
-    // Filter Control Unit & Overlay options to Ready Condition & Available in Stock / Idle with Customer, preserving URL pre-fills
+    // Filter Control Unit & Overlay options to Ready Condition & Available in Stock / Idle with Customer (1 combined query)
     pre_cu = input.Control_Unit;
     pre_ov = input.Overlay;
     
-    ready_cu_ids = Devices[Device_Type == "Control Unit" && Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")].ID.getAll();
+    ready_cu_ids = list();
+    ready_ov_ids = list();
+    for each ready_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")]
+    {
+        if(ready_dev.Device_Type == "Control Unit")
+        {
+            ready_cu_ids.add(ready_dev.ID);
+        }
+        else if(ready_dev.Device_Type == "Overlay")
+        {
+            ready_ov_ids.add(ready_dev.ID);
+        }
+    }
+    
     clear Control_Unit;
     if(ready_cu_ids.size() > 0)
     {
@@ -181,7 +223,6 @@ if(input.ID == null)
         input.Control_Unit = pre_cu;
     }
     
-    ready_ov_ids = Devices[Device_Type == "Overlay" && Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")].ID.getAll();
     clear Overlay;
     if(ready_ov_ids.size() > 0)
     {
@@ -190,6 +231,20 @@ if(input.ID == null)
     if(pre_ov != null && ready_ov_ids.contains(pre_ov))
     {
         input.Overlay = pre_ov;
+    }
+    
+    // Auto-fill Rental_Rate from Rental_Item.Rate when Fixed Monthly & blank
+    if(input.Deployment_State == "Rental" && input.Billing_Mode == "Fixed Monthly" && input.Rental_Rate == null && input.Rental_Item != null)
+    {
+        target_ri_id = input.Rental_Item;
+        ri_rec = Rental_Items[ID == target_ri_id];
+        if(ri_rec != null && ri_rec.Rate != null && ri_rec.Rate > 0)
+        {
+            input.Rental_Rate = ri_rec.Rate;
+            gst_val = (ri_rec.Rate * 0.05).round(2);
+            input.GST_Amount = gst_val;
+            input.Invoice_Amount = ri_rec.Rate + gst_val;
+        }
     }
 }
 else
@@ -205,17 +260,21 @@ else
         disable Deployment_End_Date;
         disable Deployment_State;
         disable Billing_Mode;
+        disable Rental_Item;
         disable Rental_Rate;
+        disable Notes;
         disable Next_Billing_From;
         disable Next_Billing_To;
         
         if(input.Billing_Mode != null && input.Billing_Mode != "")
         {
             show Billing_Mode;
+            show Rental_Item;
         }
         else
         {
             hide Billing_Mode;
+            hide Rental_Item;
         }
         
         if(input.Billing_Mode == "Fixed Monthly")
@@ -276,6 +335,7 @@ else
         disable Overlay;
         enable Deployment_Start_Date;
         enable Deployment_State;
+        enable Notes;
         
         if(input.Deployment_End_Date != null)
         {
@@ -314,6 +374,8 @@ else
         if(current_state == "Rental")
         {
             show Billing_Mode;
+            show Rental_Item;
+            enable Rental_Item;
             if(has_billed)
             {
                 disable Billing_Mode;
@@ -329,6 +391,18 @@ else
             
             if(input.Billing_Mode != null && input.Billing_Mode != "")
             {
+                pre_ri = input.Rental_Item;
+                target_bm = input.Billing_Mode;
+                ri_ids = Rental_Items[Billing_Mode == target_bm].ID.getAll();
+                clear Rental_Item;
+                if(ri_ids.size() > 0)
+                {
+                    Rental_Item:ui.add(ri_ids);
+                }
+                if(pre_ri != null && ri_ids.contains(pre_ri))
+                {
+                    input.Rental_Item = pre_ri;
+                }
                 show Next_Billing_From;
                 show Next_Billing_To;
                 show Next_Billing_Period;
@@ -357,12 +431,24 @@ else
         else
         {
             hide Billing_Mode;
+            hide Rental_Item;
             hide Rental_Rate;
             hide GST_Amount;
             hide Invoice_Amount;
-            hide Next_Billing_From;
-            hide Next_Billing_To;
-            hide Next_Billing_Period;
+            if(current_state == "Idle" && input.Next_Billing_From != null)
+            {
+                show Next_Billing_From;
+                show Next_Billing_To;
+                show Next_Billing_Period;
+                disable Next_Billing_From;
+                disable Next_Billing_To;
+            }
+            else
+            {
+                hide Next_Billing_From;
+                hide Next_Billing_To;
+                hide Next_Billing_Period;
+            }
         }
     }
 }

@@ -1,16 +1,16 @@
 // ==============================================================================
 // Module Name  : Devices (Shared Utility Function)
 // Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Devices workflows, validate_bulk_serials, and handle_bulk_create_devices
+// Trigger Hook : Called by Devices workflows (On User Input & On Validate)
 // File Path    : scripts/functions/parse_device_serial.deluge
-// Fields Used  : None
-// Cross-Forms  : [Devices, Bulk_Create_Devices]
+// Fields Used  : [Product_Model_Name, Serial_Prefix]
+// Cross-Forms  : [Devices, Product_Models]
 // Purpose      : Single source of truth for parsing and classifying Cureous
-//                hardware serial numbers. Trims/uppercases serial, validates CU
-//                or OV token and ALT/ET model prefix, and returns a status map
-//                with clean_sn, is_valid ("true"/"false"), device_type,
-//                model_name, and error.
-// Optimization : Pure in-memory string inspection. Zero database queries.
+//                hardware serial numbers on individual intake. Trims/uppercases
+//                serial, validates CU or OV token, and resolves model name
+//                dynamically from Product_Models.Serial_Prefix (longest prefix
+//                first, with ALT8/ALT/ET fallback).
+// Optimization : Single Product_Models fetch + O(1) prefix map lookup.
 // ==============================================================================
 
 map parse_device_serial(string raw_sn)
@@ -46,8 +46,50 @@ map parse_device_serial(string raw_sn)
             return result;
         }
         
+        prefix_map = map();
+        for each pm in Product_Models[ID != null]
+        {
+            if(pm.Serial_Prefix != null && pm.Serial_Prefix.trim() != "")
+            {
+                pfx_tokens = pm.Serial_Prefix.trim().toUpperCase().toList(",");
+                for each raw_pfx in pfx_tokens
+                {
+                    clean_pfx = raw_pfx.trim();
+                    if(clean_pfx != "")
+                    {
+                        prefix_map.put(clean_pfx, pm.Product_Model_Name);
+                    }
+                }
+            }
+        }
+        
         target_model_name = "";
-        if(clean_sn.startsWith("ALT"))
+        sn_len = clean_sn.length();
+        if(sn_len >= 6 && prefix_map.containKey(clean_sn.subString(0, 6)))
+        {
+            target_model_name = prefix_map.get(clean_sn.subString(0, 6)).toString();
+        }
+        else if(sn_len >= 5 && prefix_map.containKey(clean_sn.subString(0, 5)))
+        {
+            target_model_name = prefix_map.get(clean_sn.subString(0, 5)).toString();
+        }
+        else if(sn_len >= 4 && prefix_map.containKey(clean_sn.subString(0, 4)))
+        {
+            target_model_name = prefix_map.get(clean_sn.subString(0, 4)).toString();
+        }
+        else if(sn_len >= 3 && prefix_map.containKey(clean_sn.subString(0, 3)))
+        {
+            target_model_name = prefix_map.get(clean_sn.subString(0, 3)).toString();
+        }
+        else if(sn_len >= 2 && prefix_map.containKey(clean_sn.subString(0, 2)))
+        {
+            target_model_name = prefix_map.get(clean_sn.subString(0, 2)).toString();
+        }
+        else if(clean_sn.startsWith("ALT8"))
+        {
+            target_model_name = "Altern8";
+        }
+        else if(clean_sn.startsWith("ALT"))
         {
             target_model_name = "Altern4";
         }
@@ -58,7 +100,7 @@ map parse_device_serial(string raw_sn)
         
         if(target_model_name == "")
         {
-            result.put("error", "Invalid model prefix (must start with 'ALT' or 'ET').");
+            result.put("error", "Invalid model prefix (must match a configured Product Model Serial_Prefix such as ALT4, ALT8, or ETO).");
             return result;
         }
         

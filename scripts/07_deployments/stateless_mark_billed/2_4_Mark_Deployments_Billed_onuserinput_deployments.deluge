@@ -1,0 +1,47 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Form Link Name: Mark_Deployments_Billed)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Deployments -> On User Input
+// File Path    : scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge
+// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Selection_Summary]
+// Cross-Forms  : [Deployments, Rental_Items]
+// Purpose      : Recalculates Selection_Summary (Fixed Monthly vs Pay Per Use
+//                totals, missing Rental_Item warnings) and auto-switches
+//                Billing_Action when selection includes Pay Per Use vs Fixed Monthly.
+// Optimization : Delegates to batched preview helper get_mark_billed_preview.
+// ==============================================================================
+
+sel_ids = list();
+if(input.Deployments != null)
+{
+    for each d_id in input.Deployments
+    {
+        if(d_id != null)
+        {
+            sel_ids.add(d_id);
+        }
+    }
+}
+
+prev = thisapp.get_mark_billed_preview(sel_ids, "");
+prev_err = prev.get("_error");
+if(prev_err != null && prev_err != "")
+{
+    alert prev_err;
+}
+else
+{
+    input.Selection_Summary = prev.get("summary_text");
+    rec_act = prev.get("recommended_action");
+    input.Billing_Action = rec_act;
+    if(rec_act == "Create Draft Invoice in Zoho Books")
+    {
+        show Invoice_Date;
+        hide Invoice_Reference;
+    }
+    else
+    {
+        hide Invoice_Date;
+        show Invoice_Reference;
+    }
+}

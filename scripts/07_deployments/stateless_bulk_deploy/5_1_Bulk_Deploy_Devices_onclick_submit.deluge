@@ -1,0 +1,30 @@
+// ==============================================================================
+// Module Name  : Bulk Deploy Devices (Form Link Name: Bulk_Deploy_Devices)
+// Script Type  : Stateless Form Action (On Click of Submit)
+// Trigger Hook : Form Actions -> Submit Button -> On Click
+// File Path    : scripts/07_deployments/stateless_bulk_deploy/5_1_Bulk_Deploy_Devices_onclick_submit.deluge
+// Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
+//                 Next_Billing_From, Next_Billing_To, Deployment_Rows,
+//                 Return_Report]
+// Cross-Forms  : [Deployments, Devices, Product_Models, Customers]
+// Purpose      : Thin UI wrapper calling handle_bulk_deploy_devices inside
+//                try-catch error protection. Alerts only on validation/runtime
+//                error; refreshes parent report & closes modal when opened from
+//                a Report Custom Action, or redirects to All_Deployments standalone.
+// Optimization : Delegates all DB inserts and device updates to batch function.
+// ==============================================================================
+
+err = thisapp.handle_bulk_deploy_devices(input.Customer, input.Deployment_Start_Date, input.Deployment_State, input.Billing_Mode, input.Next_Billing_From, input.Next_Billing_To, input.Deployment_Rows);
+if(err != "")
+{
+    alert err;
+}
+else if(input.Return_Report != null && input.Return_Report != "")
+{
+    openUrl("#Script:page.parent.refresh", "parent window");
+    openUrl("#Script:page.close", "same window");
+}
+else
+{
+    openUrl("#Report:All_Deployments", "same window");
+}

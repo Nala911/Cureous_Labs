@@ -27,12 +27,12 @@ void open_swap_devices(Deployments selected_deployments)
         {
             target_id = id_list.get(0);
             target_id_ctx = "Deployment_ID=" + target_id;
-            openUrl("#Form:Swap_Devices?Deployment=" + target_id, "popup window", "height=650px,width=700px");
+            openUrl("#Form:Swap_Devices?Deployment=" + target_id + "&Return_Report=All_Deployments", "popup window", "height=650px,width=700px");
         }
         else
         {
             info "Swap Devices: " + id_list.size() + " rows selected. Opening standalone Swap_Devices picker.";
-            openUrl("#Form:Swap_Devices", "popup window", "height=650px,width=700px");
+            openUrl("#Form:Swap_Devices?Return_Report=All_Deployments", "popup window", "height=650px,width=700px");
         }
     }
     catch (e)

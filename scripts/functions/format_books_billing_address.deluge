@@ -1,0 +1,145 @@
+// ==============================================================================
+// Module Name  : Customers (Shared Utility Function)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by fetch_books_customer_profile
+// File Path    : scripts/functions/format_books_billing_address.deluge
+// Fields Used  : None
+// Cross-Forms  : [Customers]
+// Purpose      : Formats Zoho Books billing_address map plus statutory GSTIN,
+//                GST treatment, Phone, and Email into a clean Multi-Line block.
+// Optimization : Pure in-memory string formatting. Zero database or API calls.
+// ==============================================================================
+
+string format_books_billing_address(map contact_map, map fallback_addr_map)
+{
+    formatted = "";
+    try
+    {
+        if(contact_map == null)
+        {
+            return "";
+        }
+        
+        b_map = contact_map.get("billing_address");
+        b_text = "";
+        
+        // Build multi-line address block from primary detail map or summary fallback
+        use_map = b_map;
+        if(use_map == null)
+        {
+            use_map = fallback_addr_map;
+        }
+        
+        if(use_map != null)
+        {
+            if(use_map.get("address") != null && use_map.get("address") != "")
+            {
+                b_text = b_text + use_map.get("address") + "\n";
+            }
+            if(use_map.get("street2") != null && use_map.get("street2") != "")
+            {
+                b_text = b_text + use_map.get("street2") + "\n";
+            }
+            csz = "";
+            if(use_map.get("city") != null && use_map.get("city") != "")
+            {
+                csz = csz + use_map.get("city");
+            }
+            if(use_map.get("state") != null && use_map.get("state") != "")
+            {
+                csz = if(csz != "", csz + ", ", "") + use_map.get("state");
+            }
+            if(use_map.get("zip") != null && use_map.get("zip") != "")
+            {
+                csz = if(csz != "", csz + " - ", "") + use_map.get("zip");
+            }
+            if(csz != "")
+            {
+                b_text = b_text + csz + "\n";
+            }
+            if(use_map.get("country") != null && use_map.get("country") != "")
+            {
+                b_text = b_text + use_map.get("country") + "\n";
+            }
+        }
+        
+        // Retry with fallback_addr_map if primary map existed but had empty fields
+        if(b_text == "" && fallback_addr_map != null && b_map != null)
+        {
+            if(fallback_addr_map.get("address") != null && fallback_addr_map.get("address") != "")
+            {
+                b_text = b_text + fallback_addr_map.get("address") + "\n";
+            }
+            if(fallback_addr_map.get("street2") != null && fallback_addr_map.get("street2") != "")
+            {
+                b_text = b_text + fallback_addr_map.get("street2") + "\n";
+            }
+            csz = "";
+            if(fallback_addr_map.get("city") != null && fallback_addr_map.get("city") != "")
+            {
+                csz = csz + fallback_addr_map.get("city");
+            }
+            if(fallback_addr_map.get("state") != null && fallback_addr_map.get("state") != "")
+            {
+                csz = if(csz != "", csz + ", ", "") + fallback_addr_map.get("state");
+            }
+            if(fallback_addr_map.get("zip") != null && fallback_addr_map.get("zip") != "")
+            {
+                csz = if(csz != "", csz + " - ", "") + fallback_addr_map.get("zip");
+            }
+            if(csz != "")
+            {
+                b_text = b_text + csz + "\n";
+            }
+            if(fallback_addr_map.get("country") != null && fallback_addr_map.get("country") != "")
+            {
+                b_text = b_text + fallback_addr_map.get("country") + "\n";
+            }
+        }
+        
+        gst_no = ifnull(contact_map.get("gst_no"), "");
+        gst_treatment = ifnull(contact_map.get("gst_treatment"), "");
+        phone_no = ifnull(contact_map.get("phone"), "");
+        if(phone_no == "")
+        {
+            phone_no = ifnull(contact_map.get("mobile"), "");
+        }
+        email_id = ifnull(contact_map.get("email"), "");
+        
+        meta_info = "";
+        if(gst_no != null && gst_no.trim() != "")
+        {
+            meta_info = meta_info + "GSTIN: " + gst_no.trim() + "\n";
+        }
+        else if(gst_treatment != null && gst_treatment.trim() != "")
+        {
+            meta_info = meta_info + "GST: " + gst_treatment.trim() + "\n";
+        }
+        
+        contact_line = "";
+        if(phone_no != null && phone_no.trim() != "")
+        {
+            contact_line = "Phone: " + phone_no.trim();
+        }
+        if(email_id != null && email_id.trim() != "")
+        {
+            contact_line = if(contact_line != "", contact_line + " | ", "") + "Email: " + email_id.trim();
+        }
+        if(contact_line != "")
+        {
+            meta_info = meta_info + contact_line + "\n";
+        }
+        
+        if(meta_info != "")
+        {
+            b_text = b_text.trim() + "\n----------------------------------------\n" + meta_info.trim();
+        }
+        
+        formatted = b_text.trim();
+    }
+    catch (e)
+    {
+        info thisapp.format_error_log("format_books_billing_address", "scripts/functions/format_books_billing_address.deluge", "Format Books Address", "" + e.lineNo, "" + e.type, "" + e.message, "");
+    }
+    return formatted;
+}

@@ -37,24 +37,21 @@ No manual typing of IDs, customer types, or addresses. All customer asset summar
 ## 3. Workflows & Deluge Scripts
 
 ### Workflow 1: On Form Load
-- **File**: `scripts/02_customers/1_Customers_onload.deluge`
+- **File**: `scripts/02_customers/1_Customers_onload.deluge` (calls `scripts/functions/get_unonboarded_books_customers.deluge` and `scripts/functions/get_books_org_id.deluge`)
 - **Trigger**: Created or Edited -> Form Actions -> On Load
 - **Plain English Logic**:
   - Step 1: Hide `Customer_ID` on form (internal Books Contact ID, zero UI clutter); disable context fields (`Customer_Type`, `Billing_Address`) so user sees fetched details without editing.
   - Step 2: In Add mode (`input.ID == null`), enable `Customer_Name` for user selection, and show context fields (`Customer_Type`, `Billing_Address`).
-  - Step 3: In Add mode, query Zoho Books API for active contacts, filter out already onboarded customers, sort alphabetically, and populate `Customer_Name` dropdown.
+  - Step 3: In Add mode, calls `get_unonboarded_books_customers` (which reads or caches `BOOKS_ORG_ID` in `App_Settings`, paginates active Books contacts across pages up to 200 per page, excludes already onboarded customers, and sorts alphabetically inside `try-catch`) to populate `Customer_Name` (alerting only if a Books API error occurs).
   - Step 4: In Edit mode (`input.ID != null`), lock `Customer_Name`.
 
 ### Workflow 2: On User Input (Step 1: Customer Name)
-- **File**: `scripts/02_customers/2_1_Customers_onuserinput_customername.deluge`
+- **File**: `scripts/02_customers/2_1_Customers_onuserinput_customername.deluge` (calls `scripts/functions/fetch_books_customer_profile.deluge` and `scripts/functions/format_books_billing_address.deluge`)
 - **Trigger**: Created or Edited -> Field Actions -> Customer_Name -> On User Input
 - **Plain English Logic**:
   - Step 1: If cleared, reset auto-derived fields and exit.
   - Step 2: Duplicate check: Check if `Customer_Name` already exists in `Customers`. If found, alert user and clear selection.
-  - Step 3: Query Zoho Books contact profile using fast `search_text` and retrieve full profile via `getRecordsByID`.
-  - Step 4: Auto-populate `Customer_ID` with the Books contact ID.
-  - Step 5: Auto-populate `Customer_Type` (`"Business"` if `customer_sub_type == 'business'`, else `"Individual"`).
-  - Step 6: Format and populate full `Billing_Address`, appending statutory GSTIN and contact details (Phone & Email) cleanly formatted under a divider.
+  - Step 3: Calls `fetch_books_customer_profile` (`try-catch` protected using cached `BOOKS_ORG_ID` from `App_Settings`) to search Books by exact `contact_name`, retrieve full profile via `getRecordsByID`, format address + GSTIN + Phone/Email via `format_books_billing_address`, and populate `Customer_ID`, `Customer_Type`, and `Billing_Address`.
 
 ### Workflow 3: On Form Validation & Safety Guard
 - **File**: `scripts/02_customers/3_Customers_onvalidate.deluge`
@@ -68,3 +65,13 @@ No manual typing of IDs, customer types, or addresses. All customer asset summar
 - **Trigger**: Created -> Form Actions -> On Success
 - **Plain English Logic**:
   - Step 1: Redirect cleanly to `All_Customers` report.
+
+---
+
+## 4. Report Custom Actions (`All_Customers`)
+
+| Action Button Label | Report & Placement | Condition | Launcher Function & Namespace | Target Stateless Form | Script Folder |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Bulk Deploy** | `All_Customers` -> Single Record | Always | `open_bulk_deploy_for_customer(Customers selected_customer)` *(Namespace: `customers_actions`)* | `Bulk_Deploy_Devices` | `scripts/07_deployments/stateless_bulk_deploy/` |
+
+- **Action Function**: `scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge` — Launches `Bulk_Deploy_Devices` in a pre-filled popup modal with `?Customer=<ID>&Return_Report=All_Customers`.

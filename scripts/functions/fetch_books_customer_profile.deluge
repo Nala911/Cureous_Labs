@@ -1,0 +1,102 @@
+// ==============================================================================
+// Module Name  : Customers (Books Contact Detail Fetcher)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Customers -> Customer_Name -> On User Input
+// File Path    : scripts/functions/fetch_books_customer_profile.deluge
+// Fields Used  : [Customer_ID, Customer_Type, Billing_Address]
+// Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+// Purpose      : Looks up an exact Books contact by name using cached org_id,
+//                retrieves full profile via getRecordsByID, and formats Billing
+//                Address + GSTIN + Contact metadata inside try-catch protection.
+// Optimization : Uses cached BOOKS_ORG_ID (App_Settings) + targeted search_text.
+// ==============================================================================
+
+map fetch_books_customer_profile(string target_name)
+{
+    result = map();
+    result.put("found", "false");
+    result.put("customer_id", "");
+    result.put("customer_type", "Individual");
+    result.put("billing_address", "");
+    result.put("_error", "");
+    try
+    {
+        if(target_name == null || target_name.trim() == "")
+        {
+            return result;
+        }
+        
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            result.put("_error", org_res.get("_error"));
+            return result;
+        }
+        org_id = org_res.get("org_id").toString();
+        if(org_id == "")
+        {
+            return result;
+        }
+        
+        query_params = "search_text=" + zoho.encryption.urlEncode(target_name.trim());
+        search_resp = zoho.books.getRecords("contacts", org_id, query_params);
+        if(search_resp == null || search_resp.get("code") != 0)
+        {
+            api_msg = "Zoho Books contact search failed.";
+            if(search_resp != null && search_resp.get("message") != null)
+            {
+                api_msg = search_resp.get("message").toString();
+            }
+            result.put("_error", thisapp.format_error_log("fetch_books_customer_profile", "scripts/functions/fetch_books_customer_profile.deluge", "Customers -> Customer_Name -> On User Input", "44", "Books API Error", api_msg, "target_name=" + target_name));
+            return result;
+        }
+        
+        contacts_list = search_resp.get("contacts");
+        if(contacts_list == null || contacts_list.size() == 0)
+        {
+            return result;
+        }
+        
+        matched_contact = null;
+        for each contact in contacts_list
+        {
+            if(contact.get("contact_name") == target_name.trim())
+            {
+                matched_contact = contact;
+                break;
+            }
+        }
+        
+        if(matched_contact == null)
+        {
+            return result;
+        }
+        
+        c_id_str = matched_contact.get("contact_id").toString();
+        c_type = "Individual";
+        if(matched_contact.get("customer_sub_type") == "business")
+        {
+            c_type = "Business";
+        }
+        
+        full_resp = zoho.books.getRecordsByID("contacts", org_id, c_id_str);
+        full_contact = matched_contact;
+        if(full_resp != null && full_resp.get("code") == 0 && full_resp.get("contact") != null)
+        {
+            full_contact = full_resp.get("contact");
+        }
+        
+        formatted_addr = thisapp.format_books_billing_address(full_contact, matched_contact.get("billing_address"));
+        
+        result.put("found", "true");
+        result.put("customer_id", c_id_str);
+        result.put("customer_type", c_type);
+        result.put("billing_address", formatted_addr);
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("fetch_books_customer_profile", "scripts/functions/fetch_books_customer_profile.deluge", "Customers -> Customer_Name -> On User Input", "" + e.lineNo, "" + e.type, "" + e.message, "target_name=" + target_name);
+        result.put("_error", err_log);
+    }
+    return result;
+}

@@ -94,6 +94,10 @@ string handle_close_deployments(list deployment_ids, date end_date, bool is_coll
                         for each dev in affected_devs
                         {
                             dev.Device_Stage = device_condition;
+                            if(device_condition == "6 - Ready Condition" && dev.Mfg_Date == null)
+                            {
+                                dev.Mfg_Date = zoho.currentdate;
+                            }
                             if(is_collected)
                             {
                                 dev.Device_State = "Available in Stock";

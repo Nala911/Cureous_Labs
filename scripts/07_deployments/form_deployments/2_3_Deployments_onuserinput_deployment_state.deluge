@@ -4,10 +4,10 @@
 // Trigger Hook : Created or Edited -> Field Actions -> Deployment_State -> On User Input
 // File Path    : scripts/07_deployments/form_deployments/2_3_Deployments_onuserinput_deployment_state.deluge
 // Fields Used  : [Deployment_State, Deployment_End_Date, Deployment_Start_Date,
-//                 Billing_Mode, Rental_Rate, GST_Amount, Invoice_Amount,
+//                 Billing_Mode, Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount,
 //                 Billing_Day, Next_Billing_From, Next_Billing_To,
 //                 Next_Billing_Period, Last_Billed_Period]
-// Cross-Forms  : None
+// Cross-Forms  : [Rental_Items]
 // Purpose      : Handles UI transitions for Deployment_State: manages
 //                Deployment_End_Date visibility and toggles commercial billing
 //                fields for Rental vs Demo / Idle, defaulting Next_Billing_From
@@ -35,6 +35,8 @@ else
     if(input.Deployment_State == "Rental")
     {
         show Billing_Mode;
+        show Rental_Item;
+        enable Rental_Item;
         has_billed = (input.Last_Billed_Period != null && input.Last_Billed_Period != "");
         if(has_billed)
         {
@@ -117,21 +119,36 @@ else
     }
     else
     {
+        keep_pending = (input.ID != null && input.Deployment_State == "Idle" && input.Next_Billing_From != null && input.Next_Billing_From <= zoho.currentdate);
         hide Billing_Mode;
+        hide Rental_Item;
         hide Rental_Rate;
         hide GST_Amount;
         hide Invoice_Amount;
-        hide Next_Billing_From;
-        hide Next_Billing_To;
-        hide Next_Billing_Period;
         
-        input.Billing_Mode = null;
-        input.Rental_Rate = null;
-        input.GST_Amount = null;
-        input.Invoice_Amount = null;
-        input.Billing_Day = null;
-        input.Next_Billing_From = null;
-        input.Next_Billing_To = null;
-        input.Next_Billing_Period = null;
+        if(keep_pending)
+        {
+            show Next_Billing_From;
+            show Next_Billing_To;
+            show Next_Billing_Period;
+            disable Next_Billing_From;
+            disable Next_Billing_To;
+        }
+        else
+        {
+            hide Next_Billing_From;
+            hide Next_Billing_To;
+            hide Next_Billing_Period;
+            
+            input.Billing_Mode = null;
+            input.Rental_Item = null;
+            input.Rental_Rate = null;
+            input.GST_Amount = null;
+            input.Invoice_Amount = null;
+            input.Billing_Day = null;
+            input.Next_Billing_From = null;
+            input.Next_Billing_To = null;
+            input.Next_Billing_Period = null;
+        }
     }
 }

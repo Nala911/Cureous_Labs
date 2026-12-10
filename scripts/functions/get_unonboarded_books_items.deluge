@@ -1,0 +1,107 @@
+// ==============================================================================
+// Module Name  : Rental Items (Books Item Dropdown Loader)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Rental_Items -> Form Actions -> On Load (Add Mode)
+// File Path    : scripts/functions/get_unonboarded_books_items.deluge
+// Fields Used  : [Item_Name]
+// Cross-Forms  : [Rental_Items, App_Settings] (Integrates with Zoho Books API)
+// Purpose      : Fetches all active Zoho Books items starting with "Rental"
+//                with full pagination (>200 items supported via
+//                page_context.has_more_page), excludes items already onboarded
+//                in Rental_Items, and returns an alphabetically sorted list
+//                inside try-catch error protection.
+// Optimization : Uses cached BOOKS_ORG_ID (App_Settings) and page-stops cleanly.
+// ==============================================================================
+
+list get_unonboarded_books_items()
+{
+    item_names = list();
+    try
+    {
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            item_names.add("__ERR__|" + org_res.get("_error").toString());
+            return item_names;
+        }
+        org_id = org_res.get("org_id").toString();
+        if(org_id == "")
+        {
+            return item_names;
+        }
+        
+        existing_items = Rental_Items[ID != null].Item_Name.getAll();
+        
+        page_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        has_more = true;
+        err_out = "";
+        
+        for each page_no in page_slots
+        {
+            if(!has_more)
+            {
+                break;
+            }
+            query_params = "filter_by=Status.Active&per_page=200&page=" + page_no;
+            books_resp = zoho.books.getRecords("items", org_id, query_params);
+            
+            if(books_resp != null && books_resp.get("code") == 0)
+            {
+                books_items = books_resp.get("items");
+                if(books_items != null)
+                {
+                    for each itm in books_items
+                    {
+                        itm_name = itm.get("name");
+                        itm_status = itm.get("status");
+                        if(itm_name != null && itm_name.trim() != "" && itm_status == "active")
+                        {
+                            clean_name = itm_name.trim();
+                            if(clean_name.toLowerCase().startsWith("rental") && !existing_items.contains(clean_name) && !item_names.contains(clean_name))
+                            {
+                                item_names.add(clean_name);
+                            }
+                        }
+                    }
+                }
+                
+                page_ctx = books_resp.get("page_context");
+                if(page_ctx != null && page_ctx.get("has_more_page") != null)
+                {
+                    has_more = (page_ctx.get("has_more_page") == true || page_ctx.get("has_more_page").toString() == "true");
+                }
+                else
+                {
+                    has_more = false;
+                }
+            }
+            else
+            {
+                api_msg = "Failed to fetch Zoho Books items (page " + page_no + ").";
+                if(books_resp != null && books_resp.get("message") != null)
+                {
+                    api_msg = books_resp.get("message").toString();
+                }
+                err_out = thisapp.format_error_log("get_unonboarded_books_items", "scripts/functions/get_unonboarded_books_items.deluge", "Rental_Items -> On Load", "54", "Books API Error", api_msg, "page=" + page_no);
+                has_more = false;
+            }
+        }
+        
+        if(err_out != "")
+        {
+            err_list = list();
+            err_list.add("__ERR__|" + err_out);
+            return err_list;
+        }
+        
+        item_names.sort();
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("get_unonboarded_books_items", "scripts/functions/get_unonboarded_books_items.deluge", "Rental_Items -> On Load", "" + e.lineNo, "" + e.type, "" + e.message, "");
+        err_list = list();
+        err_list.add("__ERR__|" + err_log);
+        return err_list;
+    }
+    return item_names;
+}

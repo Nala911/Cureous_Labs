@@ -1,0 +1,12 @@
+// ==============================================================================
+// Module Name  : Rental Items (Form Link Name: Rental_Items)
+// Script Type  : Form Workflow (On Success)
+// Trigger Hook : Created -> Form Actions -> On Success
+// File Path    : scripts/04_rental_items/4_Rental_Items_onsuccess.deluge
+// Fields Used  : None
+// Cross-Forms  : None
+// Purpose      : Redirects cleanly to All_Rental_Items report on submission.
+// Optimization : Zero database queries.
+// ==============================================================================
+
+openUrl("#Report:All_Rental_Items", "same window");

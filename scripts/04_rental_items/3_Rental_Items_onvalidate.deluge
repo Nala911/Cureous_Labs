@@ -1,0 +1,58 @@
+// ==============================================================================
+// Module Name  : Rental Items (Form Link Name: Rental_Items)
+// Script Type  : Form Workflow (On Validate)
+// Trigger Hook : Created or Edited -> Form Actions -> On Validate
+// File Path    : scripts/04_rental_items/3_Rental_Items_onvalidate.deluge
+// Fields Used  : [Item_Name, Rental_Item_ID, Billing_Mode, Rate]
+// Cross-Forms  : [Rental_Items]
+// Purpose      : Enforces mandatory Books item linkage, Billing_Mode, non-negative
+//                Rate, and duplicate protection on both Item_Name and
+//                Rental_Item_ID.
+// Optimization : Single indexed query for duplicate check.
+// ==============================================================================
+
+if(input.Item_Name == null || input.Item_Name.trim() == "")
+{
+    alert "Item Name is mandatory. Please select an active rental item from Zoho Books.";
+    cancel submit;
+}
+
+if(input.Rental_Item_ID == null || input.Rental_Item_ID.trim() == "")
+{
+    alert "Zoho Books Item ID Missing:\n\nPlease re-select the item from the dropdown to link its Books Item ID.";
+    cancel submit;
+}
+
+if(input.Billing_Mode == null || input.Billing_Mode.trim() == "")
+{
+    alert "Billing Mode is mandatory. Select 'Fixed Monthly' or 'Pay Per Use'.";
+    cancel submit;
+}
+
+if(input.Rate != null && input.Rate < 0)
+{
+    alert "Rate cannot be negative.";
+    cancel submit;
+}
+
+target_name = input.Item_Name.trim();
+target_books_id = input.Rental_Item_ID.trim();
+input.Item_Name = target_name;
+input.Rental_Item_ID = target_books_id;
+
+existing_count = 0;
+if(input.ID == null)
+{
+    existing_count = Rental_Items[Rental_Item_ID == target_books_id || Item_Name == target_name].count();
+}
+else
+{
+    curr_id = input.ID;
+    existing_count = Rental_Items[(Rental_Item_ID == target_books_id || Item_Name == target_name) && ID != curr_id].count();
+}
+
+if(existing_count > 0)
+{
+    alert "Duplicate Rental Item:\n\n'" + target_name + "' (Books Item ID " + target_books_id + ") is already onboarded in Rental Items.";
+    cancel submit;
+}

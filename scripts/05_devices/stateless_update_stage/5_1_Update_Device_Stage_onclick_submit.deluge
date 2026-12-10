@@ -3,11 +3,12 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/05_devices/stateless_update_stage/5_1_Update_Device_Stage_onclick_submit.deluge
-// Fields Used  : [Select_Devices, New_Device_Stage]
+// Fields Used  : [Select_Devices, New_Device_Stage, Return_Report]
 // Cross-Forms  : [Devices]
 // Purpose      : Thin UI wrapper calling handle_update_device_stage with
-//                try-catch error protection. Alerts only on error; redirects
-//                silently to All_Devices on success.
+//                try-catch error protection. Alerts only on error; closes popup
+//                & refreshes parent report when opened from All_Devices, or
+//                redirects cleanly when opened standalone.
 // Optimization : Delegates batch processing to standalone function.
 // ==============================================================================
 
@@ -15,6 +16,11 @@ err = thisapp.handle_update_device_stage(input.Select_Devices, input.New_Device_
 if(err != "")
 {
     alert err;
+}
+else if(input.Return_Report != null && input.Return_Report != "")
+{
+    openUrl("#Script:page.parent.refresh", "parent window");
+    openUrl("#Script:page.close", "same window");
 }
 else
 {

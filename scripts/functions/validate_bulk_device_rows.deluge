@@ -4,15 +4,16 @@
 // Trigger Hook : Called by generate_bulk_device_rows, Bulk_Create_Devices
 //                (Device_Rows -> On User Input), and handle_bulk_create_devices
 // File Path    : scripts/functions/validate_bulk_device_rows.deluge
-// Fields Used  : [Serial_Number, Product_Model_Name, Lot_ID, Office_Name]
+// Fields Used  : [Serial_Number, Product_Model_Name, Serial_Prefix, Lot_ID, Office_Name]
 // Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
 // Purpose      : Single source of truth for validating Device_Rows tabular text
 //                and formatting a clean, readable Reference_Guide. Checks column
-//                count, serial syntax (parse_device_serial), duplicate rows,
-//                existing Devices records, Product_Models, Lots, Offices,
-//                Device_Stage validity, and CU/OV Stage 1-2 compatibility.
-// Optimization : Single queries for Lots, Product_Models, Offices, and 1 batch
-//                duplicate check against Devices. Zero queries inside loops.
+//                count, inline serial syntax & dynamic Serial_Prefix matching,
+//                duplicate rows, existing Devices records, Product_Models, Lots,
+//                Offices, Device_Stage validity, and CU/OV Stage 1-2 compatibility.
+// Optimization : Single queries for Product_Models, Lots (merged default + list),
+//                Offices, and 1 batch duplicate check against Devices. Inline
+//                O(1) serial validation avoids Deluge's 75-function-call limit.
 // ==============================================================================
 
 map validate_bulk_device_rows(string device_rows_text, string paste_note)
@@ -25,13 +26,26 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
     result.put("resolved_csv", "");
     try
     {
-        // 1. Pre-load master validation maps & readable reference lists (3 queries)
+        // 1. Pre-load master validation maps & prefix index (3 queries total)
         model_map = map();
+        prefix_map = map();
         model_bullets = "";
         valid_models_csv = "";
         for each pm in Product_Models[ID != null] sort by Product_Model_Name asc
         {
             model_map.put(pm.Product_Model_Name.trim().toUpperCase(), pm.ID);
+            if(pm.Serial_Prefix != null && pm.Serial_Prefix.trim() != "")
+            {
+                pfx_tokens = pm.Serial_Prefix.trim().toUpperCase().toList(",");
+                for each raw_pfx in pfx_tokens
+                {
+                    clean_pfx = raw_pfx.trim();
+                    if(clean_pfx != "")
+                    {
+                        prefix_map.put(clean_pfx, pm.Product_Model_Name);
+                    }
+                }
+            }
             model_bullets = model_bullets + "\n  - " + pm.Product_Model_Name;
             if(valid_models_csv != "")
             {
@@ -45,16 +59,15 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
         }
         
         default_lot = "";
-        for each latest_lot in Lots[ID != null] sort by Added_Time desc range from 1 to 1
-        {
-            default_lot = latest_lot.Lot_ID;
-        }
-        
         lot_map = map();
         lot_bullets = "";
         valid_lots_csv = "";
         for each l_rec in Lots[ID != null] sort by Added_Time desc
         {
+            if(default_lot == "")
+            {
+                default_lot = l_rec.Lot_ID;
+            }
             lot_map.put(l_rec.Lot_ID.trim().toUpperCase(), l_rec.ID);
             lot_tag = "";
             if(l_rec.Lot_ID == default_lot)
@@ -103,7 +116,7 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             stage_map.put(stg_opt.trim().toUpperCase(), stg_opt);
         }
         
-        // 2. Parse and validate every data line in Device_Rows
+        // 2. Parse and validate every data line in Device_Rows (zero function calls in loop)
         row_errors = list();
         seen_sns = list();
         candidate_sns = list();
@@ -150,24 +163,57 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                                 sn_label = "<blank>";
                             }
                             
-                            // A. Serial syntax & duplicate in table
-                            clean_sn = "";
+                            // A. Inline serial syntax & prefix validation (avoids 75 function-call cap)
+                            clean_sn = sn_cell.toUpperCase();
                             d_type = "";
-                            p_res = thisapp.parse_device_serial(sn_cell);
-                            if(p_res.get("_error") != null && p_res.get("_error") != "")
+                            sn_valid = true;
+                            sn_err = "";
+                            if(clean_sn == "")
                             {
-                                result.put("_error", p_res.get("_error"));
-                                return result;
+                                sn_valid = false;
+                                sn_err = "Serial Number cannot be empty.";
                             }
-                            if(p_res.get("is_valid") != "true")
+                            else
                             {
-                                row_errors.add("Row " + row_num + " (" + sn_label + "): " + p_res.get("error").toString());
+                                is_cu = clean_sn.contains("CU");
+                                is_ov = clean_sn.contains("OV");
+                                if(!is_cu && !is_ov)
+                                {
+                                    sn_valid = false;
+                                    sn_err = "Must contain 'CU' (Control Unit) or 'OV' (Overlay).";
+                                }
+                                else if(is_cu && is_ov)
+                                {
+                                    sn_valid = false;
+                                    sn_err = "Ambiguous type: contains both 'CU' and 'OV'.";
+                                }
+                                else
+                                {
+                                    sn_len = clean_sn.length();
+                                    has_pfx = (sn_len >= 6 && prefix_map.containKey(clean_sn.subString(0, 6))) || (sn_len >= 5 && prefix_map.containKey(clean_sn.subString(0, 5))) || (sn_len >= 4 && prefix_map.containKey(clean_sn.subString(0, 4))) || (sn_len >= 3 && prefix_map.containKey(clean_sn.subString(0, 3))) || (sn_len >= 2 && prefix_map.containKey(clean_sn.subString(0, 2))) || clean_sn.startsWith("ALT") || clean_sn.startsWith("ET");
+                                    if(!has_pfx)
+                                    {
+                                        sn_valid = false;
+                                        sn_err = "Invalid model prefix (must match a configured Product Model Serial_Prefix such as ALT4, ALT8, or ETO).";
+                                    }
+                                    else if(is_ov)
+                                    {
+                                        d_type = "Overlay";
+                                    }
+                                    else
+                                    {
+                                        d_type = "Control Unit";
+                                    }
+                                }
+                            }
+                            
+                            if(!sn_valid)
+                            {
+                                row_errors.add("Row " + row_num + " (" + sn_label + "): " + sn_err);
                                 row_ok = false;
                             }
                             else
                             {
-                                clean_sn = p_res.get("clean_sn").toString();
-                                d_type = p_res.get("device_type").toString();
                                 sn_label = clean_sn;
                                 if(seen_sns.contains(clean_sn))
                                 {

@@ -4,14 +4,12 @@
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/02_customers/1_Customers_onload.deluge
 // Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address]
-// Cross-Forms  : None (Integrates with Zoho Books API)
-// Purpose      : Intelligent Form UX: In Add mode, Customer Name is the single
-//                user entry field. Customer ID is hidden (internal Books Contact ID
-//                for API invoicing). Customer Type and Billing Address are disabled
-//                to provide visual context without user editing. Fetches active Books
-//                contacts to populate Customer Name choices. In Edit mode, locks
-//                customer identity.
-// Optimization : Native Zoho Books integration call. Minimal statement footprint.
+// Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+// Purpose      : Intelligent Form UX: Hides Customer_ID and locks derived fields
+//                (Customer_Type, Billing_Address). In Add mode, populates active
+//                un-onboarded Zoho Books customers via paginated standalone helper
+//                (try-catch protected, cached org_id). In Edit mode, locks Customer_Name.
+// Optimization : Delegates paginated Books fetch & org_id caching to helper.
 // ==============================================================================
 
 // 1. Background System Field: Hidden on form (Books Contact ID for API invoicing, zero UI clutter)
@@ -24,57 +22,28 @@ disable Billing_Address;
 
 if(input.ID == null)
 {
-    // Ensure context fields are visible
     show Customer_Type;
     show Billing_Address;
-    
-    // Customer Name is the primary user entry field
     enable Customer_Name;
     show Customer_Name;
     
-    // 2. Fetch active customers from Zoho Books via native integration
-    org_id = "";
-    org_resp = zoho.books.getOrganizations();
-    if(org_resp != null && org_resp.get("code") == 0)
+    // 3. Populate un-onboarded active Books customers (full pagination + cached org_id)
+    customer_names = thisapp.get_unonboarded_books_customers();
+    if(customer_names.size() == 1 && customer_names.get(0).toString().startsWith("__ERR__|"))
     {
-        org_list = org_resp.get("organizations");
-        if(org_list != null && org_list.size() > 0)
-        {
-            org_id = org_list.get(0).get("organization_id").toString();
-        }
+        alert customer_names.get(0).toString().subString(8);
     }
-    
-    if(org_id != "")
+    else
     {
-        query_params = "filter_by=Status.ActiveCustomers&per_page=200";
-        books_resp = zoho.books.getRecords("contacts", org_id, query_params);
-        
-        if(books_resp != null && books_resp.get("code") == 0)
+        clear input.Customer_Name;
+        if(customer_names.size() > 0)
         {
-            books_contacts = books_resp.get("contacts");
-            
-            // Collect customer names already onboarded in Creator to avoid duplicates
-            existing_customers = Customers[ID != null].Customer_Name.getAll();
-            
-            customer_names = list();
-            for each contact in books_contacts
-            {
-                c_name = contact.get("contact_name");
-                if(c_name != null && c_name != "" && !existing_customers.contains(c_name))
-                {
-                    customer_names.add(c_name);
-                }
-            }
-            customer_names.sort();
-            
-            // Populate dropdown choices
-            clear input.Customer_Name;
             input.Customer_Name:ui.add(customer_names);
         }
     }
 }
 else
 {
-    // 3. EDIT Mode: Customer record is immutable once created
+    // 4. EDIT Mode: Customer record is immutable once created
     disable Customer_Name;
 }

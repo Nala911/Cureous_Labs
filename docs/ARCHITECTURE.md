@@ -46,21 +46,29 @@ Managed centrally through the **`Product Models`** (`Product_Models`) master cat
 
 ## 4. Zoho Books Accounting & Invoicing Integration
 
-The architecture maintains clean boundaries between Zoho Creator (operational hardware & customer allocation) and Zoho Books (financial ledger & statutory compliance):
+The architecture maintains clean boundaries between Zoho Creator (operational hardware, customer allocation, and billing cadence tracking) and Zoho Books India (`https://books.zoho.in/app` financial ledger & statutory GST compliance). Using Zoho Creator's built-in System **Zoho Books** connection, Creator integrates directly across three workflows:
 
-1. **Customers Onboarding**:
-   - Creator pulls active customer contacts from Zoho Books via native API.
+1. **Customers Onboarding (`Customers` — Module 02)**:
+   - Creator pulls active customer contacts from Zoho Books via paginated API calls.
    - Creator stores `Customer_ID` (Books Contact ID), locks financial details, and prevents manual data entry errors.
+2. **Rental Items Service Catalog (`Rental_Items` — Module 04)**:
+   - Creator syncs active `"Rental..."` billing items from Zoho Books India (storing `Rental_Item_ID`, `Billing_Mode`, `Rate`, `HSN_SAC`, and optional `Product_Model`), while keeping `Product_Models` (Module 08) strictly for physical hardware names and serial prefixes.
+   - Each Zoho Books Rental Item carries its own 5% GST tax rule in Books so invoice line items resolve CGST+SGST vs IGST automatically.
+3. **Consolidated Draft Invoice Creation & Billing Audit (`Mark_Deployments_Billed` -> `Billing_Logs` — Module 09)**:
+   - Finance manually triggers billing from `Mark_Deployments_Billed` (filtering `Next_Billing_From <= Today` by default, or manually expanding upcoming periods).
+   - For **Fixed Monthly** rentals, Creator groups selected rows by Customer and calls `create_books_draft_invoice` (via the built-in System Zoho Books connection) to generate **one Draft Invoice (`status = "draft"`) per Customer** containing all selected rental items, billing period dates, Device serial numbers, and Ward/Bed `Notes`.
+   - For **Pay Per Use** deployments (or external manual invoices), Finance uses **Mark Billed Only** with an optional manual invoice reference.
+   - Every billed cycle is recorded in `Billing_Logs` (with `Books_Invoice_ID`, `Books_Invoice_Number`, and `Books_Invoice_URL`) as an idempotency lock preventing duplicate invoicing, while advancing `Deployments.Next_Billing_*` automatically.
 
 ---
 
 ## 5. User Roles & Permission Matrix
 
-| Role | Customers | Devices | Books Sync |
-| :--- | :--- | :--- | :--- |
-| **Administrator** | Full | Full | Full |
-| **Production / Assembly** | Read | Stages | No Access |
-| **Warehouse Manager** | Read | Full | No Access |
-| **Biomedical QC Engineer** | Read | Read | No Access (Full QC) |
-| **Field Service Tech** | Read | Read | No Access |
-| **Accounts Executive** | Create/Edit | Read | Sync to Books |
+| Role | Customers | Devices | Deployments | Books Sync & Billing |
+| :--- | :--- | :--- | :--- | :--- |
+| **Administrator** | Full | Full | Full | Full |
+| **Production / Assembly** | Read | Stages | No Access | No Access |
+| **Warehouse Manager** | Read | Full | Create / Custody | No Access |
+| **Biomedical QC Engineer** | Read | Read / Stages | No Access | No Access |
+| **Field Service Tech** | Read | Read | Read / Swap | No Access |
+| **Accounts Executive** | Create/Edit | Read | Edit Billing / View | Sync Contacts/Items & Draft Invoices |

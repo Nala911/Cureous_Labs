@@ -3,12 +3,13 @@
 // Script Type  : Report Custom Action Function (Namespace: deployments_actions)
 // Trigger Hook : Report Actions -> For Multiple Records -> Close Deployments
 // File Path    : scripts/07_deployments/report_all_deployments/5_1_All_Deployments_customaction_open_close_deployments.deluge
-// Fields Used  : [ID, Deployment_State]
+// Fields Used  : [ID]
 // Cross-Forms  : [Close_Deployments]
-// Purpose      : Filters selected All_Deployments rows to active deployments
-//                (Deployment_State != "Closed"), blocks if none are active, and
-//                launches Close_Deployments with only active IDs pre-filled.
-// Optimization : Reads directly from selected report collection. Zero extra query.
+// Purpose      : Launches Close_Deployments in a popup modal with selected
+//                Deployments & Return_Report=All_Deployments. Closed-record
+//                exclusion alerts execute inside On Load (zero alert statements
+//                in Report Custom Action per Zoho Creator compiler rules).
+// Optimization : Reads directly from selected report collection. Zero DB queries.
 // ==============================================================================
 
 void open_close_deployments(Deployments selected_deployments)
@@ -16,30 +17,25 @@ void open_close_deployments(Deployments selected_deployments)
     sel_count = 0;
     try
     {
-        // 1. Keep only non-closed deployments from the selection
-        active_ids = list();
+        id_list = list();
         for each dep in selected_deployments
         {
             sel_count = sel_count + 1;
-            if(dep.Deployment_State != "Closed")
-            {
-                active_ids.add(dep.ID);
-            }
+            id_list.add(dep.ID);
         }
         
-        // 2. Guard against closing when zero active rows are selected
-        if(active_ids.size() == 0)
+        if(id_list.size() == 0)
         {
-            alert "Close Blocked: No active deployments selected. All selected deployment(s) are already Closed.";
+            openUrl("#Form:Close_Deployments?Return_Report=All_Deployments", "popup window", "height=600px,width=700px");
         }
         else
         {
-            openUrl("#Form:Close_Deployments?Deployments=" + active_ids, "popup window", "height=600px,width=700px");
+            openUrl("#Form:Close_Deployments?Deployments=" + id_list + "&Return_Report=All_Deployments", "popup window", "height=600px,width=700px");
         }
     }
     catch (e)
     {
         err_log = thisapp.format_error_log("open_close_deployments", "scripts/07_deployments/report_all_deployments/5_1_All_Deployments_customaction_open_close_deployments.deluge", "All_Deployments -> Close Deployments", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
-        alert err_log;
+        info err_log;
     }
 }

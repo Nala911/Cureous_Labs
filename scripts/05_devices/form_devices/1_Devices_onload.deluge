@@ -3,7 +3,7 @@
 // Script Type  : Form Workflow (On Load)
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/05_devices/form_devices/1_Devices_onload.deluge
-// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Current_Customer, Current_Office]
+// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Mfg_Date, Current_Customer, Current_Office]
 // Cross-Forms  : [Lots, Product_Models, Offices]
 // Purpose      : In Add mode: Enables Serial_Number, Product_Model, Lot, and
 //                Current_Office; auto-selects the latest Lot record ID and
@@ -54,6 +54,7 @@ if(input.ID == null)
     hide Current_Customer;
     hide Device_Stage;
     hide Device_State;
+    hide Mfg_Date;
 }
 else
 {
@@ -70,12 +71,14 @@ else
     disable Device_Type;
     disable Current_Customer;
     disable Current_Office;
+    disable Mfg_Date;
     
     show Device_State;
     show Device_Type;
     show Product_Model;
     show Current_Customer;
     show Current_Office;
+    show Mfg_Date;
     
     // 5. Dynamic Stage Progression: Populate stages based on Device Type
     dev_type = input.Device_Type;

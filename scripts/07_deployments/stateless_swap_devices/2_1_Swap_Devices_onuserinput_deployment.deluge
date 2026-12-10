@@ -5,11 +5,11 @@
 // File Path    : scripts/07_deployments/stateless_swap_devices/2_1_Swap_Devices_onuserinput_deployment.deluge
 // Fields Used  : [Deployment, Control_Unit, Overlay, Collected, Return_Office, Device_Condition]
 // Cross-Forms  : [Deployments, Devices]
-// Purpose      : Enables and dynamically filters Control_Unit and Overlay to
-//                [current deployment unit] + [6 - Ready Condition & Available in
-//                Stock], auto-populates current devices, or clears/disables them
-//                when Deployment is cleared. Resets swap-out return visibility.
-// Optimization : Targeted PK lookup plus two indexed device list queries.
+// Purpose      : Enables and dynamically filters Control_Unit and Overlay via
+//                shared get_swap_device_choices, auto-populates current devices,
+//                or clears/disables them when Deployment is cleared. Resets
+//                swap-out return visibility.
+// Optimization : Targeted PK lookup plus shared single-query choice helpers.
 // ==============================================================================
 
 // Reset return-tracking fields whenever source Deployment changes
@@ -42,62 +42,14 @@ else
     }
     else
     {
-        ready_cu_ids = Devices[Device_Type == "Control Unit" && Device_Stage == "6 - Ready Condition" && Device_State == "Available in Stock"].ID.getAll();
-        cu_choices = list();
-        if(dep.Control_Unit != null)
-        {
-            cu_choices.add(dep.Control_Unit);
-        }
-        for each rcu in ready_cu_ids
-        {
-            if(!cu_choices.contains(rcu))
-            {
-                cu_choices.add(rcu);
-            }
-        }
-        if(dep.Customer != null)
-        {
-            old_cust = dep.Customer;
-            cust_cu_ids = Devices[Device_Type == "Control Unit" && Device_Stage == "6 - Ready Condition" && Device_State == "Idle with Customer" && Current_Customer == old_cust].ID.getAll();
-            for each ccu in cust_cu_ids
-            {
-                if(!cu_choices.contains(ccu))
-                {
-                    cu_choices.add(ccu);
-                }
-            }
-        }
+        cu_choices = thisapp.get_swap_device_choices(dep.Customer, dep.Control_Unit, "Control Unit");
         clear Control_Unit;
         if(cu_choices.size() > 0)
         {
             Control_Unit:ui.add(cu_choices);
         }
         
-        ready_ov_ids = Devices[Device_Type == "Overlay" && Device_Stage == "6 - Ready Condition" && Device_State == "Available in Stock"].ID.getAll();
-        ov_choices = list();
-        if(dep.Overlay != null)
-        {
-            ov_choices.add(dep.Overlay);
-        }
-        for each rov in ready_ov_ids
-        {
-            if(!ov_choices.contains(rov))
-            {
-                ov_choices.add(rov);
-            }
-        }
-        if(dep.Customer != null)
-        {
-            old_cust = dep.Customer;
-            cust_ov_ids = Devices[Device_Type == "Overlay" && Device_Stage == "6 - Ready Condition" && Device_State == "Idle with Customer" && Current_Customer == old_cust].ID.getAll();
-            for each cov in cust_ov_ids
-            {
-                if(!ov_choices.contains(cov))
-                {
-                    ov_choices.add(cov);
-                }
-            }
-        }
+        ov_choices = thisapp.get_swap_device_choices(dep.Customer, dep.Overlay, "Overlay");
         clear Overlay;
         if(ov_choices.size() > 0)
         {

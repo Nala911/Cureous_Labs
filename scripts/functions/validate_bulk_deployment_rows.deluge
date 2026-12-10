@@ -1,0 +1,668 @@
+// ==============================================================================
+// Module Name  : Bulk Deploy Devices (Live Validator & Batch Rollup Builder)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by generate_bulk_deployment_rows, Bulk_Deploy_Devices
+//                workflows, and handle_bulk_deploy_devices
+// File Path    : scripts/functions/validate_bulk_deployment_rows.deluge
+// Fields Used  : [Serial_Number, Device_Type, Device_Stage, Device_State,
+//                 Current_Customer, Product_Model, Product_Model_Name,
+//                 Item_Name, Billing_Mode, Rate, Customer_Name, Deployment_Summary]
+// Cross-Forms  : [Devices, Product_Models, Rental_Items, Deployments, Customers]
+// Purpose      : Single source of truth for validating Deployment_Rows tabular
+//                text in Bulk_Deploy_Devices and formatting a live dashboard in
+//                Validation_Preview. Checks syntax, hardware type parity, readiness,
+//                intra-batch duplicates, active Deployments conflicts, customer
+//                custody, mixed-model pairings, and Fixed Monthly rates + 5% GST.
+// Optimization : Total 6 batched queries regardless of batch size (Product_Models,
+//                Rental_Items, Customers, Idle hint, batch Devices, batch Deployments).
+// ==============================================================================
+
+map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, string deployment_state, string billing_mode, date start_date, date next_from, date next_to, string launch_note)
+{
+    result = map();
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("row_count", "0");
+    result.put("error_alert", "");
+    result.put("preview_text", "");
+    result.put("resolved_csv", "");
+    try
+    {
+        // 1. Preload Product_Models metadata & Fixed Monthly Rental_Items rate cheat-sheet
+        pm_name_map = map();
+        for each pm in Product_Models[ID != null] sort by Product_Model_Name asc
+        {
+            pm_name_map.put(pm.ID, pm.Product_Model_Name);
+        }
+        model_cheat_lines = "";
+        for each ri in Rental_Items[Billing_Mode == "Fixed Monthly"] sort by Item_Name asc
+        {
+            r_val = 0.0;
+            if(ri.Rate != null && ri.Rate > 0)
+            {
+                r_val = ri.Rate;
+            }
+            if(r_val > 0)
+            {
+                model_cheat_lines = model_cheat_lines + "\n  - " + ri.Item_Name + " (Rate: Rs. " + r_val.round(2) + "/mo)";
+            }
+            else
+            {
+                model_cheat_lines = model_cheat_lines + "\n  - " + ri.Item_Name + " (Rate: Enter manually)";
+            }
+        }
+        if(model_cheat_lines == "")
+        {
+            model_cheat_lines = "\n  (No Fixed Monthly Rental Items onboarded yet)";
+        }
+        
+        // 2. Customer header & idle-device custody hint (only when customer_id is selected)
+        cust_label = "(Not selected yet)";
+        idle_hint_line = "";
+        if(customer_id != null)
+        {
+            cust_rec = Customers[ID == customer_id];
+            if(cust_rec != null && cust_rec.Customer_Name != null)
+            {
+                cust_label = cust_rec.Customer_Name;
+            }
+            idle_sns = list();
+            for each idle_dev in Devices[Device_State == "Idle with Customer" && Current_Customer == customer_id && Device_Stage == "6 - Ready Condition"] sort by Serial_Number asc
+            {
+                if(idle_sns.size() < 8)
+                {
+                    idle_sns.add(idle_dev.Serial_Number);
+                }
+            }
+            if(idle_sns.size() > 0)
+            {
+                idle_csv = "";
+                for each i_sn in idle_sns
+                {
+                    if(idle_csv != "")
+                    {
+                        idle_csv = idle_csv + ", ";
+                    }
+                    idle_csv = idle_csv + i_sn;
+                }
+                idle_hint_line = "Idle at Site : Ready stock already with customer: " + idle_csv;
+            }
+        }
+        
+        eff_state = "Rental";
+        if(deployment_state != null && deployment_state.trim() != "")
+        {
+            eff_state = deployment_state.trim();
+        }
+        eff_mode = "";
+        if(eff_state == "Rental" && billing_mode != null)
+        {
+            eff_mode = billing_mode.trim();
+        }
+        needs_rate = (eff_state == "Rental" && eff_mode == "Fixed Monthly");
+        
+        // 3. Parse Deployment_Rows lines into normalized tokens
+        parsed_rows = list();
+        all_serials = list();
+        syntax_errors = list();
+        row_num = 0;
+        
+        if(deployment_rows_text != null && deployment_rows_text.trim() != "")
+        {
+            norm_rows = deployment_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+            lines = norm_rows.toList("\n");
+            for each raw_line in lines
+            {
+                line_trim = raw_line.trim();
+                if(line_trim != "")
+                {
+                    line_upper = line_trim.toUpperCase();
+                    if(!(line_upper.startsWith("CONTROL_UNIT") && line_upper.contains("|")))
+                    {
+                        row_num = row_num + 1;
+                        safe_line = line_trim + "|_END_";
+                        cols = safe_line.toList("|");
+                        if(cols.size() < 3 || cols.size() > 4)
+                        {
+                            if(needs_rate)
+                            {
+                                syntax_errors.add("Row " + row_num + ": Expected 'Control_Unit | Overlay | Monthly_Rate' separated by '|'.");
+                            }
+                            else
+                            {
+                                syntax_errors.add("Row " + row_num + ": Expected 'Control_Unit | Overlay' separated by '|'.");
+                            }
+                        }
+                        else
+                        {
+                            cu_sn = cols.get(0).toString().trim().toUpperCase();
+                            ov_sn = cols.get(1).toString().trim().toUpperCase();
+                            rate_raw = "";
+                            if(cols.size() == 4)
+                            {
+                                rate_raw = cols.get(2).toString().trim();
+                            }
+                            
+                            if(cu_sn == "" && ov_sn == "")
+                            {
+                                syntax_errors.add("Row " + row_num + ": Both Control_Unit and Overlay are blank. Remove empty row or enter at least 1 serial.");
+                            }
+                            else
+                            {
+                                if(cu_sn != "" && !all_serials.contains(cu_sn))
+                                {
+                                    all_serials.add(cu_sn);
+                                }
+                                if(ov_sn != "" && !all_serials.contains(ov_sn))
+                                {
+                                    all_serials.add(ov_sn);
+                                }
+                                r_map = map();
+                                r_map.put("num", row_num);
+                                r_map.put("cu", cu_sn);
+                                r_map.put("ov", ov_sn);
+                                r_map.put("rate", rate_raw);
+                                parsed_rows.add(r_map);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
+        // 4. Batched hardware & active-deployment lookup (at most 2 queries)
+        dev_id_map = map();
+        dev_sn_map = map();
+        dev_type_map = map();
+        dev_stage_map = map();
+        dev_state_map = map();
+        dev_cust_map = map();
+        dev_pm_map = map();
+        dev_ids = list();
+        if(all_serials.size() > 0)
+        {
+            for each d_rec in Devices[Serial_Number in all_serials]
+            {
+                sn_key = d_rec.Serial_Number.trim().toUpperCase();
+                dev_id_map.put(sn_key, d_rec.ID);
+                dev_sn_map.put(sn_key, d_rec.Serial_Number);
+                dev_type_map.put(sn_key, d_rec.Device_Type);
+                dev_stage_map.put(sn_key, d_rec.Device_Stage);
+                dev_state_map.put(sn_key, d_rec.Device_State);
+                dev_cust_map.put(sn_key, d_rec.Current_Customer);
+                dev_pm_map.put(sn_key, d_rec.Product_Model);
+                dev_ids.add(d_rec.ID);
+            }
+        }
+        
+        conflict_by_dev = map();
+        if(dev_ids.size() > 0)
+        {
+            for each dep_rec in Deployments[Deployment_State != "Closed" && (Control_Unit in dev_ids || Overlay in dev_ids)]
+            {
+                dep_lbl = "#" + dep_rec.ID;
+                if(dep_rec.Deployment_Summary != null && dep_rec.Deployment_Summary != "")
+                {
+                    dep_lbl = dep_rec.Deployment_Summary;
+                }
+                if(dep_rec.Control_Unit != null)
+                {
+                    conflict_by_dev.put(dep_rec.Control_Unit, dep_lbl);
+                }
+                if(dep_rec.Overlay != null)
+                {
+                    conflict_by_dev.put(dep_rec.Overlay, dep_lbl);
+                }
+            }
+        }
+        
+        // 5. Evaluate every parsed row in memory & accumulate totals
+        row_errors = list();
+        for each syn_err in syntax_errors
+        {
+            row_errors.add(syn_err);
+        }
+        row_notes = list();
+        breakdown_lines = list();
+        resolved_lines = list();
+        seen_serial_rows = map();
+        seen_idle_custs = list();
+        
+        valid_count = 0;
+        batch_subtotal = 0.0;
+        batch_gst = 0.0;
+        
+        for each r_info in parsed_rows
+        {
+            r_no = r_info.get("num");
+            cu_sn = r_info.get("cu").toString();
+            ov_sn = r_info.get("ov").toString();
+            rate_str = r_info.get("rate").toString();
+            
+            r_ok = true;
+            r_has_note = false;
+            cu_id_val = "0";
+            ov_id_val = "0";
+            cu_desc = "-";
+            ov_desc = "-";
+            cu_pm_id = null;
+            ov_pm_id = null;
+            cu_pm_name = "";
+            ov_pm_name = "";
+            
+            // A. Control Unit verification
+            if(cu_sn != "")
+            {
+                if(seen_serial_rows.containKey(cu_sn))
+                {
+                    prev_row = seen_serial_rows.get(cu_sn);
+                    row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' is duplicated (already listed on Row " + prev_row + ").");
+                    r_ok = false;
+                }
+                else
+                {
+                    seen_serial_rows.put(cu_sn, r_no);
+                }
+                
+                if(!dev_id_map.containKey(cu_sn))
+                {
+                    row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' does not exist in Devices.");
+                    r_ok = false;
+                    cu_desc = cu_sn + " (?)";
+                }
+                else
+                {
+                    cu_rec_id = dev_id_map.get(cu_sn);
+                    cu_rec_sn = dev_sn_map.get(cu_sn);
+                    cu_rec_type = dev_type_map.get(cu_sn);
+                    cu_rec_stage = dev_stage_map.get(cu_sn);
+                    cu_rec_state = dev_state_map.get(cu_sn);
+                    cu_rec_cust = dev_cust_map.get(cu_sn);
+                    cu_rec_pm = dev_pm_map.get(cu_sn);
+                    
+                    cu_id_val = "" + cu_rec_id;
+                    if(cu_rec_pm != null && pm_name_map.containKey(cu_rec_pm))
+                    {
+                        cu_pm_id = cu_rec_pm;
+                        cu_pm_name = pm_name_map.get(cu_rec_pm);
+                        cu_desc = cu_rec_sn + " (" + cu_pm_name + ")";
+                    }
+                    else
+                    {
+                        cu_desc = cu_rec_sn;
+                    }
+                    
+                    if(cu_rec_type != "Control Unit")
+                    {
+                        row_errors.add("Row " + r_no + ": '" + cu_rec_sn + "' is an " + cu_rec_type + ", not a Control Unit.");
+                        r_ok = false;
+                    }
+                    if(cu_rec_stage != "6 - Ready Condition")
+                    {
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is at stage '" + cu_rec_stage + "' (must be '6 - Ready Condition').");
+                        r_ok = false;
+                    }
+                    if(cu_rec_state != "Available in Stock" && cu_rec_state != "Idle with Customer")
+                    {
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' has state '" + cu_rec_state + "' (cannot deploy).");
+                        r_ok = false;
+                    }
+                    if(conflict_by_dev.containKey(cu_rec_id))
+                    {
+                        c_lbl = conflict_by_dev.get(cu_rec_id);
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is already in open deployment '" + c_lbl + "'.");
+                        r_ok = false;
+                    }
+                    if(cu_rec_state == "Idle with Customer" && cu_rec_cust != null)
+                    {
+                        idle_c = cu_rec_cust;
+                        if(!seen_idle_custs.contains(idle_c))
+                        {
+                            seen_idle_custs.add(idle_c);
+                        }
+                        if(customer_id != null && idle_c != customer_id)
+                        {
+                            row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is 'Idle with Customer' at a different customer site.");
+                            r_ok = false;
+                        }
+                        else if(customer_id == null)
+                        {
+                            row_notes.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is 'Idle with Customer' - select the matching Customer.");
+                            r_has_note = true;
+                        }
+                    }
+                }
+            }
+            
+            // B. Overlay verification
+            if(ov_sn != "")
+            {
+                if(seen_serial_rows.containKey(ov_sn))
+                {
+                    prev_row = seen_serial_rows.get(ov_sn);
+                    row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' is duplicated (already listed on Row " + prev_row + ").");
+                    r_ok = false;
+                }
+                else
+                {
+                    seen_serial_rows.put(ov_sn, r_no);
+                }
+                
+                if(!dev_id_map.containKey(ov_sn))
+                {
+                    row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' does not exist in Devices.");
+                    r_ok = false;
+                    ov_desc = ov_sn + " (?)";
+                }
+                else
+                {
+                    ov_rec_id = dev_id_map.get(ov_sn);
+                    ov_rec_sn = dev_sn_map.get(ov_sn);
+                    ov_rec_type = dev_type_map.get(ov_sn);
+                    ov_rec_stage = dev_stage_map.get(ov_sn);
+                    ov_rec_state = dev_state_map.get(ov_sn);
+                    ov_rec_cust = dev_cust_map.get(ov_sn);
+                    ov_rec_pm = dev_pm_map.get(ov_sn);
+                    
+                    ov_id_val = "" + ov_rec_id;
+                    if(ov_rec_pm != null && pm_name_map.containKey(ov_rec_pm))
+                    {
+                        ov_pm_id = ov_rec_pm;
+                        ov_pm_name = pm_name_map.get(ov_rec_pm);
+                        ov_desc = ov_rec_sn + " (" + ov_pm_name + ")";
+                    }
+                    else
+                    {
+                        ov_desc = ov_rec_sn;
+                    }
+                    
+                    if(ov_rec_type != "Overlay")
+                    {
+                        row_errors.add("Row " + r_no + ": '" + ov_rec_sn + "' is a " + ov_rec_type + ", not an Overlay.");
+                        r_ok = false;
+                    }
+                    if(ov_rec_stage != "6 - Ready Condition")
+                    {
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is at stage '" + ov_rec_stage + "' (must be '6 - Ready Condition').");
+                        r_ok = false;
+                    }
+                    if(ov_rec_state != "Available in Stock" && ov_rec_state != "Idle with Customer")
+                    {
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' has state '" + ov_rec_state + "' (cannot deploy).");
+                        r_ok = false;
+                    }
+                    if(conflict_by_dev.containKey(ov_rec_id))
+                    {
+                        c_lbl = conflict_by_dev.get(ov_rec_id);
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is already in open deployment '" + c_lbl + "'.");
+                        r_ok = false;
+                    }
+                    if(ov_rec_state == "Idle with Customer" && ov_rec_cust != null)
+                    {
+                        idle_c = ov_rec_cust;
+                        if(!seen_idle_custs.contains(idle_c))
+                        {
+                            seen_idle_custs.add(idle_c);
+                        }
+                        if(customer_id != null && idle_c != customer_id)
+                        {
+                            row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is 'Idle with Customer' at a different customer site.");
+                            r_ok = false;
+                        }
+                        else if(customer_id == null)
+                        {
+                            row_notes.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is 'Idle with Customer' - select the matching Customer.");
+                            r_has_note = true;
+                        }
+                    }
+                }
+            }
+            
+            // C. Mixed-Model Pair Notice (Non-blocking safety check)
+            if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
+            {
+                row_notes.add("Row " + r_no + ": Mixed models (" + cu_pm_name + " CU + " + ov_pm_name + " OV) — confirm pairing is intentional.");
+                r_has_note = true;
+            }
+            
+            // D. Fixed Monthly Rate Validation
+            row_rate_val = 0.0;
+            rate_label = "";
+            if(needs_rate)
+            {
+                clean_rate = rate_str.replaceAll(",", "").replaceAll("Rs.", "").replaceAll("RS.", "").trim();
+                if(clean_rate == "")
+                {
+                    row_errors.add("Row " + r_no + ": Monthly Rate is required for Fixed Monthly billing (e.g., '| 8500').");
+                    r_ok = false;
+                    rate_label = " | Rate: MISSING";
+                }
+                else if(!isNumber(clean_rate))
+                {
+                    row_errors.add("Row " + r_no + ": Invalid Monthly Rate '" + rate_str + "'. Enter a positive number.");
+                    r_ok = false;
+                    rate_label = " | Rate: INVALID";
+                }
+                else
+                {
+                    row_rate_val = clean_rate.toDecimal();
+                    if(row_rate_val <= 0)
+                    {
+                        row_errors.add("Row " + r_no + ": Monthly Rate must be greater than 0 (got " + row_rate_val + ").");
+                        r_ok = false;
+                        rate_label = " | Rate: <= 0";
+                    }
+                    else
+                    {
+                        row_gst = (row_rate_val * 0.05).round(2);
+                        batch_subtotal = batch_subtotal + row_rate_val;
+                        batch_gst = batch_gst + row_gst;
+                        rate_label = " | Rs. " + row_rate_val.round(2);
+                    }
+                }
+            }
+            
+            row_tag = "[OK]";
+            if(!r_ok)
+            {
+                row_tag = "[ERR]";
+            }
+            else
+            {
+                valid_count = valid_count + 1;
+                if(r_has_note)
+                {
+                    row_tag = "[NOTE]";
+                }
+                res_cu_sn = "";
+                if(cu_sn != "" && dev_sn_map.containKey(cu_sn))
+                {
+                    res_cu_sn = dev_sn_map.get(cu_sn);
+                }
+                res_ov_sn = "";
+                if(ov_sn != "" && dev_sn_map.containKey(ov_sn))
+                {
+                    res_ov_sn = dev_sn_map.get(ov_sn);
+                }
+                resolved_lines.add(cu_id_val + "|" + ov_id_val + "|" + row_rate_val + "|" + res_cu_sn + "|" + res_ov_sn);
+            }
+            
+            mix_flag = "";
+            if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
+            {
+                mix_flag = " [Mixed Model]";
+            }
+            breakdown_lines.add("  Row " + r_no + " " + row_tag + ": " + cu_desc + "  +  " + ov_desc + rate_label + mix_flag);
+        }
+        
+        if(seen_idle_custs.size() > 1)
+        {
+            row_errors.add("Batch Custody Conflict: Selected 'Idle with Customer' devices belong to " + seen_idle_custs.size() + " different customers.");
+        }
+        
+        // 6. Compute Status, Error Alert & Preview Text
+        total_rows = row_num;
+        has_rows = (total_rows > 0);
+        header_ready = true;
+        header_notes = list();
+        if(customer_id == null)
+        {
+            header_notes.add("Select Customer before submitting.");
+        }
+        if(eff_state == "Rental" && eff_mode == "")
+        {
+            header_notes.add("Select Billing Mode (Fixed Monthly or Pay Per Use).");
+        }
+        if(eff_state == "Rental" && next_from != null && next_to != null && next_to < next_from)
+        {
+            row_errors.add("Billing Period Invalid: Next Billing To cannot be earlier than Next Billing From.");
+        }
+        
+        is_ok = (has_rows && row_errors.size() == 0);
+        
+        status_banner = "STATUS       : READY TO DEPLOY (" + total_rows + " deployment(s) | Errors: 0)";
+        if(!has_rows)
+        {
+            status_banner = "STATUS       : WAITING FOR DEVICES (Select Control Units / Overlays above or type rows below)";
+            header_ready = false;
+        }
+        else if(row_errors.size() > 0)
+        {
+            status_banner = "STATUS       : FIX " + row_errors.size() + " ERROR(S) BEFORE SUBMITTING (Rows: " + total_rows + " | Valid: " + valid_count + ")";
+            header_ready = false;
+        }
+        
+        cycle_label = "-";
+        if(eff_state == "Rental" && eff_mode != "")
+        {
+            if(next_from != null && next_to != null)
+            {
+                cycle_label = eff_mode + " | Cycle: " + next_from.toString("dd MMM yy") + " - " + next_to.toString("dd MMM yy");
+            }
+            else
+            {
+                cycle_label = eff_mode;
+            }
+        }
+        else if(eff_state == "Demo")
+        {
+            cycle_label = "No Billing (Demo)";
+        }
+        
+        preview_out = "======================================================================\n";
+        preview_out = preview_out + status_banner + "\n";
+        preview_out = preview_out + "======================================================================\n";
+        if(launch_note != null && launch_note.trim() != "")
+        {
+            preview_out = preview_out + "Launch Info  : " + launch_note.trim() + "\n";
+        }
+        preview_out = preview_out + "Customer     : " + cust_label + "\n";
+        preview_out = preview_out + "State / Mode : " + eff_state + " | " + cycle_label + "\n";
+        if(idle_hint_line != "")
+        {
+            preview_out = preview_out + idle_hint_line + "\n";
+        }
+        if(needs_rate && has_rows)
+        {
+            batch_total = batch_subtotal + batch_gst;
+            preview_out = preview_out + "Batch Total  : Subtotal Rs. " + batch_subtotal.round(2) + " + 5% GST Rs. " + batch_gst.round(2) + " = Rs. " + batch_total.round(2) + "\n";
+        }
+        
+        if(header_notes.size() > 0 && has_rows)
+        {
+            preview_out = preview_out + "\nPENDING HEADER FIELDS:\n";
+            for each h_note in header_notes
+            {
+                preview_out = preview_out + "  - " + h_note + "\n";
+            }
+        }
+        
+        if(row_errors.size() > 0)
+        {
+            preview_out = preview_out + "\nERRORS TO FIX:\n";
+            err_idx = 0;
+            for each e_line in row_errors
+            {
+                err_idx = err_idx + 1;
+                preview_out = preview_out + "  " + err_idx + ". " + e_line + "\n";
+            }
+        }
+        
+        if(row_notes.size() > 0)
+        {
+            preview_out = preview_out + "\nPAIRING NOTES (Review):\n";
+            for each n_line in row_notes
+            {
+                preview_out = preview_out + "  * " + n_line + "\n";
+            }
+        }
+        
+        if(breakdown_lines.size() > 0)
+        {
+            preview_out = preview_out + "\nPAIR BREAKDOWN (" + breakdown_lines.size() + "):\n";
+            for each b_line in breakdown_lines
+            {
+                preview_out = preview_out + b_line + "\n";
+            }
+        }
+        
+        fmt_tip = "Control_Unit | Overlay";
+        if(needs_rate)
+        {
+            fmt_tip = "Control_Unit | Overlay | Monthly_Rate";
+        }
+        preview_out = preview_out + "\n----------------------------------------------------------------------\n";
+        preview_out = preview_out + "ROW FORMAT TIP: " + fmt_tip + "\n";
+        preview_out = preview_out + "  - Leave Control_Unit or Overlay blank for single-component rows (e.g. 'CU-01 | ' or ' | OV-02').\n";
+        preview_out = preview_out + "FIXED MONTHLY RENTAL ITEMS (REFERENCE RATES):" + model_cheat_lines;
+        
+        // Build compact alert string for Submit validation failures
+        alert_str = "";
+        if(row_errors.size() > 0)
+        {
+            alert_str = "Cannot Submit Bulk Deploy (" + row_errors.size() + " issue(s) found):\n\n";
+            shown = 0;
+            for each e_line in row_errors
+            {
+                if(shown < 8)
+                {
+                    shown = shown + 1;
+                    alert_str = alert_str + "- " + e_line + "\n";
+                }
+            }
+            if(row_errors.size() > 8)
+            {
+                rem = row_errors.size() - 8;
+                alert_str = alert_str + "...and " + rem + " more (see Validation & Batch Summary).";
+            }
+        }
+        
+        resolved_out = "";
+        if(is_ok && resolved_lines.size() > 0)
+        {
+            for each r_line_out in resolved_lines
+            {
+                if(resolved_out != "")
+                {
+                    resolved_out = resolved_out + "\n";
+                }
+                resolved_out = resolved_out + r_line_out;
+            }
+        }
+        
+        result.put("is_valid", is_ok.toString());
+        result.put("has_data_rows", has_rows.toString());
+        result.put("row_count", "" + total_rows);
+        result.put("error_alert", alert_str);
+        result.put("preview_text", preview_out);
+        result.put("resolved_csv", resolved_out);
+    }
+    catch (e)
+    {
+        ctx = "state=" + deployment_state + " | mode=" + billing_mode + " | customer=" + customer_id;
+        err_log = thisapp.format_error_log("validate_bulk_deployment_rows", "scripts/functions/validate_bulk_deployment_rows.deluge", "Bulk Deploy Validator", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+        result.put("error_alert", err_log);
+        result.put("preview_text", err_log);
+    }
+    return result;
+}

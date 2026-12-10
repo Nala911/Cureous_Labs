@@ -3,31 +3,21 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_swap_devices/1_Swap_Devices_onload.deluge
-// Fields Used  : [Deployment, Control_Unit, Overlay, Swap_Date, Collected, Return_Office, Device_Condition]
+// Fields Used  : [Deployment, Control_Unit, Overlay, Swap_Date, Collected, Return_Office, Device_Condition, Return_Report]
 // Cross-Forms  : [Deployments, Devices]
-// Purpose      : Initializes Swap_Devices modal via Deluge: filters Deployment
-//                lookup to active records, defaults Swap_Date to today, hides
-//                Collected/Return_Office/Device_Condition until a swap-out
-//                change occurs, disables CU/Overlay if no Deployment is chosen,
-//                and filters CU/Overlay to [current unit] + [Ready & In Stock].
-// Optimization : Three indexed list queries and one optional PK lookup. Runs <15ms.
+// Purpose      : Hides Return_Report helper, defaults Swap_Date to today, hides
+//                Collected/Return_Office/Device_Condition until swap-out, relies
+//                on native Lookup Filter (Deployment_State != "Closed") on
+//                Deployment, and loads CU/Overlay choices via shared
+//                get_swap_device_choices ONLY when a valid active Deployment is pre-filled.
+// Optimization : Zero DB queries when standalone; delegates choice filtering to helper.
 // ==============================================================================
 
-// 1. Dynamically filter Deployment lookup to active (non-closed) deployments
+hide Return_Report;
+
 pre_dep_id = input.Deployment;
-active_dep_ids = Deployments[Deployment_State != "Closed"].ID.getAll();
 
-clear Deployment;
-if(active_dep_ids.size() > 0)
-{
-    Deployment:ui.add(active_dep_ids);
-}
-
-// 2. Fetch ready replacement candidates for Control Unit & Overlay
-ready_cu_ids = Devices[Device_Type == "Control Unit" && Device_Stage == "6 - Ready Condition" && Device_State == "Available in Stock"].ID.getAll();
-ready_ov_ids = Devices[Device_Type == "Overlay" && Device_Stage == "6 - Ready Condition" && Device_State == "Available in Stock"].ID.getAll();
-
-// 3. Default Swap_Date and initialize smart return-tracking fields as hidden
+// 1. Default Swap_Date and initialize smart return-tracking fields as hidden
 if(input.Swap_Date == null)
 {
     input.Swap_Date = zoho.currentdate;
@@ -40,7 +30,7 @@ hide Collected;
 hide Return_Office;
 hide Device_Condition;
 
-// 4. Populate Deployment units & filtered lookup options, or lock until selected
+// 2. Populate Deployment units & filtered lookup options ONLY if valid active pre-fill
 if(pre_dep_id != null)
 {
     dep = Deployments[ID == pre_dep_id];
@@ -52,75 +42,20 @@ if(pre_dep_id != null)
         input.Overlay = null;
         clear Control_Unit;
         clear Overlay;
-        if(ready_cu_ids.size() > 0)
-        {
-            Control_Unit:ui.add(ready_cu_ids);
-        }
-        if(ready_ov_ids.size() > 0)
-        {
-            Overlay:ui.add(ready_ov_ids);
-        }
         disable Control_Unit;
         disable Overlay;
     }
     else
     {
         input.Deployment = pre_dep_id;
-        
-        cu_choices = list();
-        if(dep.Control_Unit != null)
-        {
-            cu_choices.add(dep.Control_Unit);
-        }
-        for each rcu in ready_cu_ids
-        {
-            if(!cu_choices.contains(rcu))
-            {
-                cu_choices.add(rcu);
-            }
-        }
-        if(dep.Customer != null)
-        {
-            old_cust = dep.Customer;
-            cust_cu_ids = Devices[Device_Type == "Control Unit" && Device_Stage == "6 - Ready Condition" && Device_State == "Idle with Customer" && Current_Customer == old_cust].ID.getAll();
-            for each ccu in cust_cu_ids
-            {
-                if(!cu_choices.contains(ccu))
-                {
-                    cu_choices.add(ccu);
-                }
-            }
-        }
+        cu_choices = thisapp.get_swap_device_choices(dep.Customer, dep.Control_Unit, "Control Unit");
         clear Control_Unit;
         if(cu_choices.size() > 0)
         {
             Control_Unit:ui.add(cu_choices);
         }
         
-        ov_choices = list();
-        if(dep.Overlay != null)
-        {
-            ov_choices.add(dep.Overlay);
-        }
-        for each rov in ready_ov_ids
-        {
-            if(!ov_choices.contains(rov))
-            {
-                ov_choices.add(rov);
-            }
-        }
-        if(dep.Customer != null)
-        {
-            old_cust = dep.Customer;
-            cust_ov_ids = Devices[Device_Type == "Overlay" && Device_Stage == "6 - Ready Condition" && Device_State == "Idle with Customer" && Current_Customer == old_cust].ID.getAll();
-            for each cov in cust_ov_ids
-            {
-                if(!ov_choices.contains(cov))
-                {
-                    ov_choices.add(cov);
-                }
-            }
-        }
+        ov_choices = thisapp.get_swap_device_choices(dep.Customer, dep.Overlay, "Overlay");
         clear Overlay;
         if(ov_choices.size() > 0)
         {
@@ -139,14 +74,6 @@ else
     input.Overlay = null;
     clear Control_Unit;
     clear Overlay;
-    if(ready_cu_ids.size() > 0)
-    {
-        Control_Unit:ui.add(ready_cu_ids);
-    }
-    if(ready_ov_ids.size() > 0)
-    {
-        Overlay:ui.add(ready_ov_ids);
-    }
     disable Control_Unit;
     disable Overlay;
 }

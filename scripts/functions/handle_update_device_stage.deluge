@@ -94,6 +94,10 @@ string handle_update_device_stage(list select_devices, string new_device_stage)
                         }
                         
                         dev.Device_Stage = target_stg;
+                        if(target_stg == "6 - Ready Condition" && dev.Mfg_Date == null)
+                        {
+                            dev.Mfg_Date = zoho.currentdate;
+                        }
                     }
                 }
             }

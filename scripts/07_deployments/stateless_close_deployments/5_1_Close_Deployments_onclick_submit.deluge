@@ -3,11 +3,12 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_close_deployments/5_1_Close_Deployments_onclick_submit.deluge
-// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition]
+// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition, Return_Report]
 // Cross-Forms  : [Deployments, Devices]
 // Purpose      : Thin UI wrapper calling handle_close_deployments with
-//                try-catch error protection. Alerts only on error; redirects
-//                silently to All_Deployments on success.
+//                try-catch error protection. Alerts only on error; closes popup
+//                & refreshes parent report when opened from All_Deployments, or
+//                redirects cleanly when opened standalone.
 // Optimization : Delegates batch processing to standalone function.
 // ==============================================================================
 
@@ -16,6 +17,11 @@ err = thisapp.handle_close_deployments(input.Deployments, input.End_Date, is_col
 if(err != "")
 {
     alert err;
+}
+else if(input.Return_Report != null && input.Return_Report != "")
+{
+    openUrl("#Script:page.parent.refresh", "parent window");
+    openUrl("#Script:page.close", "same window");
 }
 else
 {

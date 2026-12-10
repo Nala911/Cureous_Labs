@@ -1,86 +1,59 @@
-# Cureous PRS — Antigravity Error Tracer & Debugging Guide
+# Cureous PRS — Script Error Tracer & Debugging Guide
 
-This guide explains how errors are captured across all Zoho Creator Deluge scripts and how to copy-paste them directly to Antigravity for instant fixes.
+This guide explains how runtime errors are captured across Cureous PRS Deluge scripts and how to copy-paste them directly to Antigravity for instant fixes.
 
 ---
 
-## 1. How It Works
+## 1. Architecture Rules (`GEMINI.md` Law 5)
 
-Every Deluge script in the project is structured with **Execution Step Breadcrumbs** and a standardized **Antigravity Error Block**.
-
-When an unexpected error occurs during testing:
-- **During Form Validation (`On Validate`)**: An on-screen alert pops up with the exact error report.
-- **After Form Submission (`On Success`)**: The exact error report is printed to Zoho Creator's `info` console log.
+In Zoho Creator, **Form Workflows** (`On Load`, `On User Input`, `On Validate`, `On Success`) do **not** support `try-catch` or `return`. Therefore:
+- Business logic, database mutations, and API integrations live in **Standalone Deluge Functions** (`scripts/functions/`, Namespace: `Default`) inside `try { ... } catch (e) { ... }` blocks.
+- When an error occurs, `catch (e)` calls `thisapp.format_error_log(...)` to build a structured **`[CUREOUS SCRIPT ERROR]`** diagnostic block.
+- Calling form workflows check `_error` (maps) or non-empty error strings, `alert` only on failure (silent on success), and block invalid saves (`cancel submit` in `On Validate`).
+- Report Custom Actions cannot call `alert`; they log `[CUREOUS SCRIPT ERROR]` to Creator Developer Logs via `info`.
 
 ```text
-=================== 🚨 ANTIGRAVITY ERROR REPORT ===================
-File    : scripts/05_devices/form_devices/3_Devices_onvalidate.deluge
-Step    : Step 3: Duplicate Guard
-Record  : 389472900000481234
-Error   : Invalid argument type: NullPointerException
-Context : {"Serial_Number": "ALT4CU001", "Product_Model": null}
-==================================================================
+[CUREOUS SCRIPT ERROR]
+Function : handle_swap_devices
+File     : scripts/functions/handle_swap_devices.deluge
+Trigger  : Swap_Devices -> Submit -> On Click
+Line     : 181
+Type     : Runtime Exception
+Message  : Null value encountered
+Context  : Deployment=389472900000481234 | Control_Unit=null | ...
 ```
 
 ---
 
-## 2. How to Retrieve the Error Log
+## 2. How to Retrieve an Error Log
 
-### Scenario A: Error on Form Submission (`On Validate`)
-1. You fill a form and click **Submit**.
-2. If an error occurs, an on-screen alert dialog pops up immediately.
-3. **Select all text** inside the dialog (or press `Ctrl+A`, `Ctrl+C`).
-4. Paste it directly into your Antigravity chat.
+### Scenario A: Form / Stateless Wizard Error (`alert` popup)
+1. Click **Submit** or change the field that triggered the alert.
+2. Select all text inside the dialog (`Ctrl+A`, `Ctrl+C`).
+3. Paste the `[CUREOUS SCRIPT ERROR]` block directly into Antigravity.
 
-### Scenario B: Error in Post-Save Cascading Updates (`On Success`)
-1. In Zoho Creator, navigate to **Settings -> Developer Space -> Logs** (or check the Deluge Script Builder test console).
-2. Look for the latest execution log containing `🚨 ANTIGRAVITY ERROR REPORT`.
-3. Copy the block and paste it directly into Antigravity.
-
----
-
-## 3. What Antigravity Does Automatically
-
-When you paste an `🚨 ANTIGRAVITY ERROR REPORT`:
-1. **Finds File**: Reads `File` and opens the exact file in the workspace (e.g. `scripts/05_devices/form_devices/3_Devices_onvalidate.deluge`).
-2. **Locates Line**: Jumps to `Step` in the code.
-3. **Diagnoses Bug**: Inspects `Context` against `Error` to identify why the variable was null, mismatched, or broken.
-4. **Applies Fix**: Directly edits the script file with the permanent fix.
-5. **Provides Instructions**: Tells you where to copy the updated snippet back into Zoho Creator.
+### Scenario B: Background / Post-Save / Report Action Error (`info` log)
+1. In Zoho Creator, open **Settings -> Developer Space -> Logs** (or check the Deluge Script Builder test console).
+2. Copy the latest `[CUREOUS SCRIPT ERROR]` block.
+3. Paste it directly into Antigravity.
 
 ---
 
-## 4. Standard Deluge Template
-
-All Deluge scripts follow this lightweight pattern:
+## 3. Standard Standalone Function Pattern
 
 ```deluge
-current_step = "1. Parse & initialize";
-debug_ctx = Map();
-debug_ctx.put("Record_ID", input.ID);
-
-try 
+string example_handler(int target_id)
 {
-    // Step 1
-    current_step = "1. Process specific step";
-    // ... code ...
-    
-    // Step 2
-    current_step = "2. Process next step";
-    // ... code ...
-}
-catch (e)
-{
-    err_payload = "=================== 🚨 ANTIGRAVITY ERROR REPORT ===================\n" +
-                  "File    : <scripts/.../filename.deluge>\n" +
-                  "Step    : " + current_step + "\n" +
-                  "Record  : " + ifnull(input.ID, "New_Record").toString() + "\n" +
-                  "Error   : " + e.toString() + "\n" +
-                  "Context : " + debug_ctx.toString() + "\n" +
-                  "==================================================================";
-    
-    info err_payload;
-    alert err_payload; // Included in On Validate
-    cancel submit;     // Included in On Validate
+    err_msg = "";
+    try
+    {
+        // Business logic here
+    }
+    catch (e)
+    {
+        ctx = "target_id=" + target_id;
+        err_msg = thisapp.format_error_log("example_handler", "scripts/functions/example_handler.deluge", "Form -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return err_msg;
 }
 ```

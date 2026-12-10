@@ -1,0 +1,56 @@
+// ==============================================================================
+// Module Name  : Deployments (Form Link Name: Deployments)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created -> Field Actions -> Customer -> On User Input
+// File Path    : scripts/07_deployments/form_deployments/2_8_Deployments_onuserinput_customer.deluge
+// Fields Used  : [Customer, Control_Unit, Overlay]
+// Cross-Forms  : [Devices]
+// Purpose      : In Add mode, validates already-selected Control Unit / Overlay
+//                devices against the newly chosen Customer when a unit is
+//                "Idle with Customer", clearing mismatches immediately instead
+//                of waiting until Submit.
+// Optimization : Single batch query [ID in sel_dev_ids]. Zero queries if blank.
+// ==============================================================================
+
+if(input.ID == null && input.Customer != null)
+{
+    sel_dev_ids = list();
+    if(input.Control_Unit != null)
+    {
+        sel_dev_ids.add(input.Control_Unit);
+    }
+    if(input.Overlay != null && !sel_dev_ids.contains(input.Overlay))
+    {
+        sel_dev_ids.add(input.Overlay);
+    }
+    
+    if(sel_dev_ids.size() > 0)
+    {
+        sel_cust = input.Customer;
+        mismatch_sns = "";
+        for each dev in Devices[ID in sel_dev_ids]
+        {
+            if(dev.Device_State == "Idle with Customer" && dev.Current_Customer != null && dev.Current_Customer != sel_cust)
+            {
+                if(mismatch_sns != "")
+                {
+                    mismatch_sns = mismatch_sns + ", ";
+                }
+                mismatch_sns = mismatch_sns + dev.Serial_Number;
+                if(input.Control_Unit != null && dev.ID == input.Control_Unit)
+                {
+                    input.Control_Unit = null;
+                }
+                if(input.Overlay != null && dev.ID == input.Overlay)
+                {
+                    input.Overlay = null;
+                }
+            }
+        }
+        
+        if(mismatch_sns != "")
+        {
+            alert "Custody Mismatch:\n\nDevice(s) cleared because they are 'Idle with Customer' at a different customer site: " + mismatch_sns + ".";
+        }
+    }
+}

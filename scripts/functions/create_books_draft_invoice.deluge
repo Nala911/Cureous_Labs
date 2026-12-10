@@ -1,0 +1,79 @@
+// ==============================================================================
+// Module Name  : Deployments / Billing Logs (Zoho Books Draft Invoice API)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by handle_mark_deployments_billed
+// File Path    : scripts/functions/create_books_draft_invoice.deluge
+// Fields Used  : None
+// Cross-Forms  : [Deployments, Billing_Logs, Rental_Items, Customers]
+// Purpose      : Calls zoho.books.createRecord("Invoices", org_id, inv_payload)
+//                via Zoho Creator's built-in System Zoho Books connection inside
+//                try-catch error protection to create a Draft Invoice on
+//                https://books.zoho.in/app and returns its invoice_id,
+//                invoice_number, and clickable invoice_url.
+// Optimization : Uses Creator's built-in System Zoho Books connection (no extra OAuth setup).
+// ==============================================================================
+
+map create_books_draft_invoice(string org_id, map inv_payload)
+{
+    result = map();
+    result.put("success", "false");
+    result.put("invoice_id", "");
+    result.put("invoice_number", "");
+    result.put("invoice_url", "");
+    result.put("_error", "");
+    try
+    {
+        if(org_id == null || org_id.trim() == "")
+        {
+            result.put("_error", "Zoho Books Organization ID is missing.");
+            return result;
+        }
+        if(inv_payload == null)
+        {
+            result.put("_error", "Invoice payload cannot be empty.");
+            return result;
+        }
+        
+        resp = zoho.books.createRecord("Invoices", org_id.trim(), inv_payload);
+        if(resp != null && resp.get("code") == 0 && resp.get("invoice") != null)
+        {
+            inv_map = resp.get("invoice");
+            inv_id = "";
+            if(inv_map.get("invoice_id") != null)
+            {
+                inv_id = inv_map.get("invoice_id").toString();
+            }
+            inv_num = "";
+            if(inv_map.get("invoice_number") != null)
+            {
+                inv_num = inv_map.get("invoice_number").toString();
+            }
+            
+            if(inv_id == "")
+            {
+                result.put("_error", thisapp.format_error_log("create_books_draft_invoice", "scripts/functions/create_books_draft_invoice.deluge", "Books Draft Invoice API", "48", "Books API Error", "Zoho Books created invoice without returning invoice_id.", resp.toString()));
+                return result;
+            }
+            
+            result.put("success", "true");
+            result.put("invoice_id", inv_id);
+            result.put("invoice_number", inv_num);
+            result.put("invoice_url", "https://books.zoho.in/app#/invoices/" + inv_id);
+        }
+        else
+        {
+            api_msg = "Zoho Books Draft Invoice creation failed.";
+            if(resp != null && resp.get("message") != null)
+            {
+                api_msg = resp.get("message").toString();
+            }
+            result.put("_error", thisapp.format_error_log("create_books_draft_invoice", "scripts/functions/create_books_draft_invoice.deluge", "Books Draft Invoice API", "60", "Books API Error", api_msg, "org_id=" + org_id));
+        }
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("create_books_draft_invoice", "scripts/functions/create_books_draft_invoice.deluge", "Books Draft Invoice API", "" + e.lineNo, "" + e.type, "" + e.message, "org_id=" + org_id);
+        result.put("_error", err_log);
+    }
+    return result;
+}

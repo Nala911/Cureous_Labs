@@ -4,22 +4,30 @@
 // Trigger Hook : Field Actions -> Customer_Name -> On User Input
 // File Path    : scripts/02_customers/2_1_Customers_onuserinput_customername.deluge
 // Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address]
-// Cross-Forms  : [Customers] (Integrates with Zoho Books API)
-// Purpose      : Validates selection, guards against duplicate entry, queries
-//                Zoho Books via native integration, and auto-populates Customer ID,
-//                Customer Type, and formatted Multi-Line Billing Address with statutory
-//                GSTIN and operational Contact (Phone/Email).
-// Optimization : Uses targeted search_text query to avoid iterating 200 records.
-//                Zero try-catch and zero return statements per Deluge Compiler Laws.
+// Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+// Purpose      : Checks for duplicates, delegates Zoho Books contact lookup and
+//                address formatting to fetch_books_customer_profile (try-catch
+//                protected with cached org_id), and populates Customer_ID,
+//                Customer_Type, and Billing_Address.
+// Optimization : Single indexed duplicate check + cached org_id Books lookup.
 // ==============================================================================
 
 if(input.Customer_Name != null && input.Customer_Name.trim() != "")
 {
     target_name = input.Customer_Name.trim();
-    curr_id = input.ID;
     
-    // 1. Fast Duplicate Guard: Verify if customer is already onboarded
-    existing_count = Customers[Customer_Name == target_name && ID != curr_id].count();
+    // 1. Fast Duplicate Guard
+    existing_count = 0;
+    if(input.ID == null)
+    {
+        existing_count = Customers[Customer_Name == target_name].count();
+    }
+    else
+    {
+        curr_id = input.ID;
+        existing_count = Customers[Customer_Name == target_name && ID != curr_id].count();
+    }
+    
     if(existing_count > 0)
     {
         alert "Customer Already Onboarded:\n\n'" + target_name + "' is already registered in the system.\n\nPlease select an un-onboarded customer from the list.";
@@ -29,190 +37,31 @@ if(input.Customer_Name != null && input.Customer_Name.trim() != "")
     }
     else
     {
-        // 2. Fetch Zoho Books Organization ID dynamically
-        org_id = "";
-        org_resp = zoho.books.getOrganizations();
-        if(org_resp != null && org_resp.get("code") == 0)
+        // 2. Fetch full profile via try-catch protected standalone helper
+        prof = thisapp.fetch_books_customer_profile(target_name);
+        if(prof.get("_error") != null && prof.get("_error") != "")
         {
-            org_list = org_resp.get("organizations");
-            if(org_list != null && org_list.size() > 0)
-            {
-                org_id = org_list.get(0).get("organization_id").toString();
-            }
+            alert prof.get("_error").toString();
+            input.Customer_ID = null;
+            input.Customer_Type = null;
+            input.Billing_Address = "";
         }
-        
-        if(org_id != "")
+        else if(prof.get("found") == "true")
         {
-            // 3. Fast targeted query: Search Books by exact contact name
-            query_params = "search_text=" + zoho.encryption.urlEncode(target_name);
-            search_resp = zoho.books.getRecords("contacts", org_id, query_params);
-            
-            if(search_resp != null && search_resp.get("code") == 0 && search_resp.get("contacts") != null && search_resp.get("contacts").size() > 0)
-            {
-                matched_contact = null;
-                for each contact in search_resp.get("contacts")
-                {
-                    if(contact.get("contact_name") == target_name)
-                    {
-                        matched_contact = contact;
-                        break;
-                    }
-                }
-                
-                if(matched_contact != null)
-                {
-                    // A. Customer ID (Zoho Books Primary Key)
-                    c_id = matched_contact.get("contact_id");
-                    input.Customer_ID = c_id.toLong();
-                    
-                    // B. Customer Type (Business vs Individual)
-                    c_sub = matched_contact.get("customer_sub_type");
-                    if(c_sub == "business")
-                    {
-                        input.Customer_Type = "Business";
-                    }
-                    else
-                    {
-                        input.Customer_Type = "Individual";
-                    }
-                    
-                    // C. Retrieve full contact details via getRecordsByID for address, GSTIN, and contact info
-                    full_resp = zoho.books.getRecordsByID("contacts", org_id, c_id.toString());
-                    
-                    b_text = "";
-                    gst_no = "";
-                    gst_treatment = "";
-                    phone_no = "";
-                    email_id = "";
-                    
-                    if(full_resp != null && full_resp.get("code") == 0 && full_resp.get("contact") != null)
-                    {
-                        full_contact = full_resp.get("contact");
-                        
-                        // Extract statutory & contact information
-                        gst_no = ifnull(full_contact.get("gst_no"), "");
-                        gst_treatment = ifnull(full_contact.get("gst_treatment"), "");
-                        
-                        phone_no = ifnull(full_contact.get("phone"), "");
-                        if(phone_no == "")
-                        {
-                            phone_no = ifnull(full_contact.get("mobile"), "");
-                        }
-                        email_id = ifnull(full_contact.get("email"), "");
-                        
-                        // Format Billing Address
-                        b_map = full_contact.get("billing_address");
-                        if(b_map != null)
-                        {
-                            if(b_map.get("address") != null && b_map.get("address") != "")
-                            {
-                                b_text = b_text + b_map.get("address") + "\n";
-                            }
-                            if(b_map.get("street2") != null && b_map.get("street2") != "")
-                            {
-                                b_text = b_text + b_map.get("street2") + "\n";
-                            }
-                            csz = "";
-                            if(b_map.get("city") != null && b_map.get("city") != "")
-                            {
-                                csz = csz + b_map.get("city");
-                            }
-                            if(b_map.get("state") != null && b_map.get("state") != "")
-                            {
-                                csz = if(csz != "", csz + ", ", "") + b_map.get("state");
-                            }
-                            if(b_map.get("zip") != null && b_map.get("zip") != "")
-                            {
-                                csz = if(csz != "", csz + " - ", "") + b_map.get("zip");
-                            }
-                            if(csz != "")
-                            {
-                                b_text = b_text + csz + "\n";
-                            }
-                            if(b_map.get("country") != null && b_map.get("country") != "")
-                            {
-                                b_text = b_text + b_map.get("country") + "\n";
-                            }
-                        }
-                    }
-                    
-                    // Fallback to summary map if detail address was blank
-                    if(b_text == "")
-                    {
-                        b_map = matched_contact.get("billing_address");
-                        if(b_map != null)
-                        {
-                            if(b_map.get("address") != null && b_map.get("address") != "")
-                            {
-                                b_text = b_text + b_map.get("address") + "\n";
-                            }
-                            if(b_map.get("street2") != null && b_map.get("street2") != "")
-                            {
-                                b_text = b_text + b_map.get("street2") + "\n";
-                            }
-                            csz = "";
-                            if(b_map.get("city") != null && b_map.get("city") != "")
-                            {
-                                csz = csz + b_map.get("city");
-                            }
-                            if(b_map.get("state") != null && b_map.get("state") != "")
-                            {
-                                csz = if(csz != "", csz + ", ", "") + b_map.get("state");
-                            }
-                            if(b_map.get("zip") != null && b_map.get("zip") != "")
-                            {
-                                csz = if(csz != "", csz + " - ", "") + b_map.get("zip");
-                            }
-                            if(csz != "")
-                            {
-                                b_text = b_text + csz + "\n";
-                            }
-                            if(b_map.get("country") != null && b_map.get("country") != "")
-                            {
-                                b_text = b_text + b_map.get("country") + "\n";
-                            }
-                        }
-                    }
-                    
-                    // Append Statutory & Contact Details for high operational clarity
-                    meta_info = "";
-                    if(gst_no != null && gst_no.trim() != "")
-                    {
-                        meta_info = meta_info + "GSTIN: " + gst_no.trim() + "\n";
-                    }
-                    else if(gst_treatment != null && gst_treatment.trim() != "")
-                    {
-                        meta_info = meta_info + "GST: " + gst_treatment.trim() + "\n";
-                    }
-                    
-                    contact_line = "";
-                    if(phone_no != null && phone_no.trim() != "")
-                    {
-                        contact_line = "Phone: " + phone_no.trim();
-                    }
-                    if(email_id != null && email_id.trim() != "")
-                    {
-                        contact_line = if(contact_line != "", contact_line + " | ", "") + "Email: " + email_id.trim();
-                    }
-                    if(contact_line != "")
-                    {
-                        meta_info = meta_info + contact_line + "\n";
-                    }
-                    
-                    if(meta_info != "")
-                    {
-                        b_text = b_text.trim() + "\n----------------------------------------\n" + meta_info.trim();
-                    }
-                    
-                    input.Billing_Address = b_text.trim();
-                }
-            }
+            input.Customer_ID = prof.get("customer_id").toLong();
+            input.Customer_Type = prof.get("customer_type").toString();
+            input.Billing_Address = prof.get("billing_address").toString();
+        }
+        else
+        {
+            input.Customer_ID = null;
+            input.Customer_Type = null;
+            input.Billing_Address = "";
         }
     }
 }
 else
 {
-    // Selection cleared: Reset all dependent auto-derived fields
     input.Customer_ID = null;
     input.Customer_Type = null;
     input.Billing_Address = "";

@@ -3,14 +3,17 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/05_devices/stateless_update_custody/1_Update_Device_Custody_onload.deluge
-// Fields Used  : [Select_Devices, Target_Office, Target_Customer]
+// Fields Used  : [Select_Devices, Target_Office, Target_Customer, Return_Report]
 // Cross-Forms  : [Devices]
-// Purpose      : Displays both Target_Office and Target_Customer side-by-side
-//                for 1-click destination selection, and dynamically filters
-//                Select_Devices via Deluge to exclude actively deployed devices
-//                while preserving eligible URL pre-fills.
-// Optimization : Single indexed list query on Devices. Runs in <10ms.
+// Purpose      : Hides Return_Report helper, displays Target_Office and
+//                Target_Customer side-by-side, and validates URL pre-filled
+//                Select_Devices IDs (excluding active deployments) so native
+//                Lookup Filter handles full search without .getAll() limits.
+// Optimization : Zero full-table query on load; queries Devices[ID in pre_selected]
+//                only when pre-filled via Report Custom Action.
 // ==============================================================================
+
+hide Return_Report;
 
 // 1. Ensure Both Destination Lookups Are Visible & Enabled
 show Target_Office;
@@ -18,29 +21,21 @@ enable Target_Office;
 show Target_Customer;
 enable Target_Customer;
 
-// 2. Dynamic Deluge Filter: Exclude actively deployed devices
+// 2. Validate pre-filled selection without full-table .getAll()
 pre_selected = input.Select_Devices;
-eligible_ids = Devices[Device_State != "Rentally Active" && Device_State != "Active in Demo"].ID.getAll();
-
-clear Select_Devices;
-if(eligible_ids.size() > 0)
-{
-    Select_Devices:ui.add(eligible_ids);
-}
-
 if(pre_selected != null && !pre_selected.isEmpty())
 {
     kept_ids = list();
     blocked_count = 0;
-    for each dev_id in pre_selected
+    for each dev in Devices[ID in pre_selected]
     {
-        if(eligible_ids.contains(dev_id))
+        if(dev.Device_State == "Rentally Active" || dev.Device_State == "Active in Demo")
         {
-            kept_ids.add(dev_id);
+            blocked_count = blocked_count + 1;
         }
         else
         {
-            blocked_count = blocked_count + 1;
+            kept_ids.add(dev.ID);
         }
     }
     input.Select_Devices = kept_ids;

@@ -1,0 +1,74 @@
+// ==============================================================================
+// Module Name  : Deployments (Shared Summary Formatter)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Deployments On Validate and handle_swap_devices
+// File Path    : scripts/functions/format_deployment_summary.deluge
+// Fields Used  : [Customer_Name, Deployment_Summary]
+// Cross-Forms  : [Customers, Deployments]
+// Purpose      : Formats compact human-readable Deployment_Summary lookup display
+//                label: "<First 2 Words of Customer> | <CU Serial> | <OV Serial>"
+//                inside try-catch error protection.
+// Optimization : Single indexed PK lookup on Customers.
+// ==============================================================================
+
+string format_deployment_summary(int customer_id, string cu_serial, string ov_serial)
+{
+    summary_str = "";
+    try
+    {
+        if(customer_id != null)
+        {
+            cust_rec = Customers[ID == customer_id];
+            if(cust_rec != null && cust_rec.Customer_Name != null)
+            {
+                raw_words = cust_rec.Customer_Name.trim().toList(" ");
+                clean_words = list();
+                for each w in raw_words
+                {
+                    w_trim = w.trim();
+                    if(w_trim != "" && clean_words.size() < 2)
+                    {
+                        clean_words.add(w_trim);
+                    }
+                }
+                if(clean_words.size() >= 2)
+                {
+                    summary_str = clean_words.get(0) + " " + clean_words.get(1);
+                }
+                else if(clean_words.size() == 1)
+                {
+                    summary_str = clean_words.get(0);
+                }
+            }
+        }
+        
+        if(cu_serial != null && cu_serial.trim() != "")
+        {
+            if(summary_str != "")
+            {
+                summary_str = summary_str + " | " + cu_serial.trim();
+            }
+            else
+            {
+                summary_str = cu_serial.trim();
+            }
+        }
+        if(ov_serial != null && ov_serial.trim() != "")
+        {
+            if(summary_str != "")
+            {
+                summary_str = summary_str + " | " + ov_serial.trim();
+            }
+            else
+            {
+                summary_str = ov_serial.trim();
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "customer_id=" + customer_id + " | cu_serial=" + cu_serial + " | ov_serial=" + ov_serial;
+        info thisapp.format_error_log("format_deployment_summary", "scripts/functions/format_deployment_summary.deluge", "Format Summary Helper", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return summary_str;
+}

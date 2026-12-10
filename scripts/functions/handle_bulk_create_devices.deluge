@@ -8,10 +8,10 @@
 // Purpose      : Delegates complete row-by-row validation to
 //                validate_bulk_device_rows (with automatic fallback generation
 //                from Serial_Numbers if Device_Rows has no data rows yet).
-//                Inserts all validated Devices records atomically after all
-//                rows pass inside try-catch error protection.
-// Optimization : Single-pass validation via validate_bulk_device_rows followed
-//                by direct record insertion with zero extra lookups.
+//                Inserts all validated Devices records after 100% pass inside
+//                try-catch error protection.
+// Optimization : Avoids double-validation on fallback (single pass); stays
+//                well under Zoho Creator's 5,000-statement & 75-call limits.
 // ==============================================================================
 
 string handle_bulk_create_devices(string device_rows_text, string raw_serials)
@@ -25,16 +25,11 @@ string handle_bulk_create_devices(string device_rows_text, string raw_serials)
             return val_res.get("_error").toString();
         }
         
-        // Fallback: if user clicked Submit immediately after pasting Serial_Numbers
+        // Fallback: if user clicked Submit immediately after pasting Serial_Numbers,
+        // reuse the validation payload already returned by generate_bulk_device_rows.
         if(val_res.get("has_data_rows") != "true" && raw_serials != null && raw_serials.trim() != "")
         {
-            gen_res = thisapp.generate_bulk_device_rows(raw_serials);
-            if(gen_res.get("_error") != null && gen_res.get("_error") != "")
-            {
-                return gen_res.get("_error").toString();
-            }
-            generated_rows = gen_res.get("device_rows_text").toString();
-            val_res = thisapp.validate_bulk_device_rows(generated_rows, "");
+            val_res = thisapp.generate_bulk_device_rows(raw_serials);
             if(val_res.get("_error") != null && val_res.get("_error") != "")
             {
                 return val_res.get("_error").toString();
@@ -65,28 +60,61 @@ string handle_bulk_create_devices(string device_rows_text, string raw_serials)
             
             if(r_off_id != 0)
             {
-                insert into Devices
-                [
-                    Serial_Number = r_sn
-                    Device_Type = r_type
-                    Product_Model = r_pm_id
-                    Lot = r_lot_id
-                    Device_Stage = r_stage
-                    Device_State = "Available in Stock"
-                    Current_Office = r_off_id
-                ]
+                if(r_stage == "6 - Ready Condition")
+                {
+                    insert into Devices
+                    [
+                        Serial_Number = r_sn
+                        Device_Type = r_type
+                        Product_Model = r_pm_id
+                        Lot = r_lot_id
+                        Device_Stage = r_stage
+                        Device_State = "Available in Stock"
+                        Current_Office = r_off_id
+                        Mfg_Date = zoho.currentdate
+                    ]
+                }
+                else
+                {
+                    insert into Devices
+                    [
+                        Serial_Number = r_sn
+                        Device_Type = r_type
+                        Product_Model = r_pm_id
+                        Lot = r_lot_id
+                        Device_Stage = r_stage
+                        Device_State = "Available in Stock"
+                        Current_Office = r_off_id
+                    ]
+                }
             }
             else
             {
-                insert into Devices
-                [
-                    Serial_Number = r_sn
-                    Device_Type = r_type
-                    Product_Model = r_pm_id
-                    Lot = r_lot_id
-                    Device_Stage = r_stage
-                    Device_State = "Available in Stock"
-                ]
+                if(r_stage == "6 - Ready Condition")
+                {
+                    insert into Devices
+                    [
+                        Serial_Number = r_sn
+                        Device_Type = r_type
+                        Product_Model = r_pm_id
+                        Lot = r_lot_id
+                        Device_Stage = r_stage
+                        Device_State = "Available in Stock"
+                        Mfg_Date = zoho.currentdate
+                    ]
+                }
+                else
+                {
+                    insert into Devices
+                    [
+                        Serial_Number = r_sn
+                        Device_Type = r_type
+                        Product_Model = r_pm_id
+                        Lot = r_lot_id
+                        Device_Stage = r_stage
+                        Device_State = "Available in Stock"
+                    ]
+                }
             }
         }
     }

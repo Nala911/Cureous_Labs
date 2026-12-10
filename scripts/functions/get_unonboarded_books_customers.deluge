@@ -1,0 +1,102 @@
+// ==============================================================================
+// Module Name  : Customers (Books Contact Dropdown Loader)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Customers -> Form Actions -> On Load (Add Mode)
+// File Path    : scripts/functions/get_unonboarded_books_customers.deluge
+// Fields Used  : [Customer_Name]
+// Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+// Purpose      : Fetches all active Zoho Books customers with full pagination
+//                (>200 customers supported via page_context.has_more_page),
+//                excludes customers already onboarded in Creator, and returns an
+//                alphabetically sorted list inside try-catch error protection.
+// Optimization : Uses cached BOOKS_ORG_ID (App_Settings) and page-stops cleanly.
+// ==============================================================================
+
+list get_unonboarded_books_customers()
+{
+    names_list = list();
+    try
+    {
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            names_list.add("__ERR__|" + org_res.get("_error").toString());
+            return names_list;
+        }
+        org_id = org_res.get("org_id").toString();
+        if(org_id == "")
+        {
+            return names_list;
+        }
+        
+        existing_customers = Customers[ID != null].Customer_Name.getAll();
+        
+        // Paginate up to 20 pages x 200 contacts = 4,000 active Books customers
+        page_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
+        has_more = true;
+        err_out = "";
+        
+        for each page_no in page_slots
+        {
+            if(!has_more)
+            {
+                break;
+            }
+            query_params = "filter_by=Status.ActiveCustomers&per_page=200&page=" + page_no;
+            books_resp = zoho.books.getRecords("contacts", org_id, query_params);
+            
+            if(books_resp != null && books_resp.get("code") == 0)
+            {
+                books_contacts = books_resp.get("contacts");
+                if(books_contacts != null)
+                {
+                    for each contact in books_contacts
+                    {
+                        c_name = contact.get("contact_name");
+                        if(c_name != null && c_name != "" && !existing_customers.contains(c_name) && !names_list.contains(c_name))
+                        {
+                            names_list.add(c_name);
+                        }
+                    }
+                }
+                
+                page_ctx = books_resp.get("page_context");
+                if(page_ctx != null && page_ctx.get("has_more_page") != null)
+                {
+                    has_more = (page_ctx.get("has_more_page") == true || page_ctx.get("has_more_page").toString() == "true");
+                }
+                else
+                {
+                    has_more = false;
+                }
+            }
+            else
+            {
+                api_msg = "Failed to fetch Zoho Books contacts (page " + page_no + ").";
+                if(books_resp != null && books_resp.get("message") != null)
+                {
+                    api_msg = books_resp.get("message").toString();
+                }
+                err_out = thisapp.format_error_log("get_unonboarded_books_customers", "scripts/functions/get_unonboarded_books_customers.deluge", "Customers -> On Load", "52", "Books API Error", api_msg, "page=" + page_no);
+                has_more = false;
+            }
+        }
+        
+        if(err_out != "")
+        {
+            err_list = list();
+            err_list.add("__ERR__|" + err_out);
+            return err_list;
+        }
+        
+        names_list.sort();
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("get_unonboarded_books_customers", "scripts/functions/get_unonboarded_books_customers.deluge", "Customers -> On Load", "" + e.lineNo, "" + e.type, "" + e.message, "");
+        err_list = list();
+        err_list.add("__ERR__|" + err_log);
+        return err_list;
+    }
+    return names_list;
+}

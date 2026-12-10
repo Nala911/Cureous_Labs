@@ -3,30 +3,31 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Customer -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments]
-// Cross-Forms  : [Deployments]
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Selection_Summary]
+// Cross-Forms  : [Deployments, Rental_Items]
 // Purpose      : Enables and populates Deployments choices when a Customer is
-//                selected, or clears and disables Deployments when Customer is cleared.
-// Optimization : Delegates to typed helper function; zero queries when blank.
+//                selected (or clears and disables when Customer is cleared), then
+//                updates Selection_Summary and Billing_Action controls.
+// Optimization : Delegates to typed helper functions; zero loop queries.
 // ==============================================================================
+
+sel_list = list();
+if(input.Deployments != null)
+{
+    for each s_id in input.Deployments
+    {
+        if(s_id != null)
+        {
+            sel_list.add(s_id);
+        }
+    }
+}
 
 clear Deployments;
 kept_ids = list();
 
 if(input.Customer != null)
 {
-    sel_list = list();
-    if(input.Deployments != null)
-    {
-        for each s_id in input.Deployments
-        {
-            if(s_id != null)
-            {
-                sel_list.add(s_id);
-            }
-        }
-    }
-    
     is_due = (input.Show_Due_Only == true);
     eligible_ids = thisapp.get_pending_deployment_ids(input.Customer, input.Billing_Mode_Filter, is_due);
     enable Deployments;
@@ -47,4 +48,27 @@ else
 {
     input.Deployments = kept_ids;
     disable Deployments;
+}
+
+prev = thisapp.get_mark_billed_preview(kept_ids, "");
+prev_err = prev.get("_error");
+if(prev_err != null && prev_err != "")
+{
+    alert prev_err;
+}
+else
+{
+    input.Selection_Summary = prev.get("summary_text");
+    rec_act = prev.get("recommended_action");
+    input.Billing_Action = rec_act;
+    if(rec_act == "Create Draft Invoice in Zoho Books")
+    {
+        show Invoice_Date;
+        hide Invoice_Reference;
+    }
+    else
+    {
+        hide Invoice_Date;
+        show Invoice_Reference;
+    }
 }

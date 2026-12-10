@@ -1,0 +1,208 @@
+// ==============================================================================
+// Module Name  : Bulk Deploy Devices (Form Link Name: Bulk_Deploy_Devices)
+// Script Type  : Stateless Form Workflow (On Load)
+// Trigger Hook : Form Actions -> On Load
+// File Path    : scripts/07_deployments/stateless_bulk_deploy/1_Bulk_Deploy_Devices_onload.deluge
+// Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
+//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
+//                 Select_Control_Units, Select_Overlays, Deployment_Rows,
+//                 Validation_Preview, Return_Report, Launch_Alert]
+// Cross-Forms  : [Devices, Deployments, Product_Models, Customers]
+// Purpose      : Initializes defaults, hides internal helper fields, locks
+//                Validation_Preview & Next_Billing_Period, validates URL pre-filled
+//                CU/OV selections, auto-detects Customer custody if unanimous,
+//                processes Launch_Alert codes, and populates initial paired
+//                Deployment_Rows + live Validation_Preview.
+// Optimization : At most 2 queries for URL pre-fills (only when pre-filled)
+//                plus generate_bulk_deployment_rows batch pass.
+// ==============================================================================
+
+hide Return_Report;
+hide Launch_Alert;
+
+disable Next_Billing_Period;
+disable Validation_Preview;
+
+// 1. Default Start Date & Deployment State
+if(input.Deployment_Start_Date == null)
+{
+    input.Deployment_Start_Date = zoho.currentdate;
+}
+
+clear Deployment_State;
+state_choices = list();
+state_choices.add("Rental");
+state_choices.add("Demo");
+Deployment_State:ui.add(state_choices);
+if(input.Deployment_State == null || input.Deployment_State == "")
+{
+    input.Deployment_State = "Rental";
+}
+
+// 2. Toggle Billing visibility & compute cycle dates if Billing_Mode is already set
+if(input.Deployment_State == "Rental")
+{
+    show Billing_Mode;
+    enable Billing_Mode;
+    if(input.Billing_Mode != null && input.Billing_Mode != "")
+    {
+        show Next_Billing_From;
+        enable Next_Billing_From;
+        show Next_Billing_To;
+        enable Next_Billing_To;
+        show Next_Billing_Period;
+        
+        if(input.Next_Billing_From == null)
+        {
+            if(input.Billing_Mode == "Pay Per Use")
+            {
+                input.Next_Billing_From = zoho.currentdate;
+            }
+            else if(input.Billing_Mode == "Fixed Monthly")
+            {
+                input.Next_Billing_From = input.Deployment_Start_Date;
+            }
+        }
+        if(input.Next_Billing_From != null)
+        {
+            if(input.Next_Billing_To == null)
+            {
+                b_day = input.Next_Billing_From.getDay();
+                cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, b_day);
+                if(cycle.containKey("_error"))
+                {
+                    alert cycle.get("_error");
+                }
+                else if(cycle.containKey("label"))
+                {
+                    input.Next_Billing_To = cycle.get("to");
+                    input.Next_Billing_Period = cycle.get("label");
+                }
+            }
+            else
+            {
+                input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
+            }
+        }
+    }
+    else
+    {
+        hide Next_Billing_From;
+        hide Next_Billing_To;
+        hide Next_Billing_Period;
+    }
+}
+else
+{
+    hide Billing_Mode;
+    hide Next_Billing_From;
+    hide Next_Billing_To;
+    hide Next_Billing_Period;
+}
+
+// 3. Process Launch_Alert passed from Report Custom Actions
+launch_note = "";
+if(input.Launch_Alert != null && input.Launch_Alert != "")
+{
+    l_code = input.Launch_Alert;
+    input.Launch_Alert = null;
+    if(l_code.startsWith("EXCLUDED:"))
+    {
+        ex_cnt = l_code.replaceAll("EXCLUDED:", "").trim();
+        launch_note = ex_cnt + " non-ready or already active device(s) from your selection were automatically excluded.";
+        alert "Selection Notice:\n\n" + launch_note;
+    }
+    else if(l_code == "CUSTODY_MISMATCH")
+    {
+        launch_note = "Selected 'Idle with Customer' devices belong to different customer sites. Resolve conflicting rows before submitting.";
+        alert "Custody Mismatch:\n\n" + launch_note;
+    }
+}
+
+// 4. Filter & validate any URL pre-filled Control Units & Overlays (1 batch pass)
+pre_ids = list();
+if(input.Select_Control_Units != null)
+{
+    for each c_id in input.Select_Control_Units
+    {
+        if(c_id != null && !pre_ids.contains(c_id))
+        {
+            pre_ids.add(c_id);
+        }
+    }
+}
+if(input.Select_Overlays != null)
+{
+    for each o_id in input.Select_Overlays
+    {
+        if(o_id != null && !pre_ids.contains(o_id))
+        {
+            pre_ids.add(o_id);
+        }
+    }
+}
+
+if(pre_ids.size() > 0)
+{
+    open_dev_map = map();
+    for each op_dep in Deployments[Deployment_State != "Closed" && (Control_Unit in pre_ids || Overlay in pre_ids)]
+    {
+        if(op_dep.Control_Unit != null)
+        {
+            open_dev_map.put(op_dep.Control_Unit, true);
+        }
+        if(op_dep.Overlay != null)
+        {
+            open_dev_map.put(op_dep.Overlay, true);
+        }
+    }
+    
+    kept_cus = list();
+    kept_ovs = list();
+    idle_custs = list();
+    url_blocked = 0;
+    for each p_dev in Devices[ID in pre_ids]
+    {
+        is_ready = (p_dev.Device_Stage == "6 - Ready Condition" && (p_dev.Device_State == "Available in Stock" || p_dev.Device_State == "Idle with Customer") && !open_dev_map.containKey(p_dev.ID));
+        if(!is_ready)
+        {
+            url_blocked = url_blocked + 1;
+        }
+        else
+        {
+            if(p_dev.Device_Type == "Control Unit")
+            {
+                kept_cus.add(p_dev.ID);
+            }
+            else if(p_dev.Device_Type == "Overlay")
+            {
+                kept_ovs.add(p_dev.ID);
+            }
+            if(p_dev.Device_State == "Idle with Customer" && p_dev.Current_Customer != null)
+            {
+                ic = p_dev.Current_Customer;
+                if(!idle_custs.contains(ic))
+                {
+                    idle_custs.add(ic);
+                }
+            }
+        }
+    }
+    input.Select_Control_Units = kept_cus;
+    input.Select_Overlays = kept_ovs;
+    
+    if(input.Customer == null && idle_custs.size() == 1)
+    {
+        input.Customer = idle_custs.get(0);
+    }
+    if(url_blocked > 0 && launch_note == "")
+    {
+        launch_note = url_blocked + " pre-selected device(s) were not '6 - Ready Condition' / available and were excluded.";
+        alert "Pre-fill Notice:\n\n" + launch_note;
+    }
+}
+
+// 5. Generate initial Deployment_Rows & Validation_Preview
+gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, launch_note, true);
+input.Deployment_Rows = gen_res.get("rows_text");
+input.Validation_Preview = gen_res.get("preview_text");

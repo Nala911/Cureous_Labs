@@ -70,6 +70,9 @@
    - Field Link Name: `Device_State`
    - Options: `"Rentally Active"`, `"Active in Demo"`, `"Idle with Customer"`, `"Available in Stock"`
    - Form Behavior: Hidden on Add (defaults to "Available in Stock" in background); Visible & Locked in Edit mode; updated during active customer deployment, returns, or stock intake.
+10. **Mfg Date** `[Date - Hidden on Add / Disabled on Edit]` (Immutable manufacturing completion date)
+    - Field Link Name: `Mfg_Date`
+    - Form Behavior: Hidden on Add; Visible & Disabled in Edit mode. Automatically stamped once with `zoho.currentdate` the first time the device reaches `"6 - Ready Condition"` (via `Devices` Form, `Update_Device_Stage`, `Bulk_Create_Devices`, `Close_Deployments`, or `Swap_Devices`) and remains unchanged through subsequent repairs, disinfection, or retesting.
 
 ---
 
@@ -79,8 +82,8 @@
 - **File**: `scripts/05_devices/form_devices/1_Devices_onload.deluge`
 - **Trigger**: Created or Edited -> Form Actions -> On Load
 - **Plain English Logic**:
-  - In ADD Mode: Enable `Serial_Number`, `Product_Model`, `Lot`, and `Current_Office` as interactive fields. Dynamically query `Lots` to auto-select the latest lot created by default and query `Offices` to auto-default `Current_Office` to `"Bangalore Office"`. Keep `Device_Type` disabled to provide clear context without user editing. Hide remaining lifecycle fields (`Current_Customer`, `Device_Stage`, `Device_State`).
-  - In EDIT Mode: Lock `Serial_Number` and `Product_Model`. Keep `Lot` enabled so technicians can reassign lots if necessary. Display and lock context and lifecycle fields (`Device_State`, `Device_Type`, `Current_Customer`, `Current_Office`). Dynamically filter `Device_Stage` by clearing static choices via `clear Device_Stage;` and loading hardware-specific stages from the shared standalone function `scripts/functions/get_device_stages.deluge` (`thisapp.get_device_stages(dev_type)`), re-asserting the current saved stage, and enabling `Device_Stage` unless `Device_State` is `"Rentally Active"` or `"Active in Demo"` (locked while actively deployed).
+  - In ADD Mode: Enable `Serial_Number`, `Product_Model`, `Lot`, and `Current_Office` as interactive fields. Dynamically query `Lots` to auto-select the latest lot created by default and query `Offices` to auto-default `Current_Office` to `"Bangalore Office"`. Keep `Device_Type` disabled to provide clear context without user editing. Hide remaining lifecycle fields (`Current_Customer`, `Device_Stage`, `Device_State`, `Mfg_Date`).
+  - In EDIT Mode: Lock `Serial_Number` and `Product_Model`. Keep `Lot` enabled so technicians can reassign lots if necessary. Display and lock context and lifecycle fields (`Device_State`, `Device_Type`, `Current_Customer`, `Current_Office`, `Mfg_Date`). Dynamically filter `Device_Stage` by clearing static choices via `clear Device_Stage;` and loading hardware-specific stages from the shared standalone function `scripts/functions/get_device_stages.deluge` (`thisapp.get_device_stages(dev_type)`), re-asserting the current saved stage, and enabling `Device_Stage` unless `Device_State` is `"Rentally Active"` or `"Active in Demo"` (locked while actively deployed).
 
 ### Workflow 2: On User Input (Step 1: Serial Number)
 - **File**: `scripts/05_devices/form_devices/2_1_Devices_onuserinput_serialnumber.deluge`
@@ -101,6 +104,7 @@
   - Step 2: Check whether updated `Device_Stage` is a hardware-specific Stage 1 or Stage 2 option (`1 - CU...` / `2 - CU...` vs `1 - OV...` / `2 - OV...`). Shared stages (`0`, `3`, `4`, `5`, `6 - Ready Condition`, `Retesting Needed`, `Repair Needed`, `Disinfection Needed`) pass through without conversion.
   - Step 3: If an Overlay receives a Control Unit Stage 1 or 2 (e.g. during report Bulk Edit), automatically convert it to the counterpart Overlay Stage 1 or 2 (`1 - OV in Screen Printing / Welding`, `2 - OV in Stitching`).
   - Step 4: If a Control Unit receives an Overlay Stage 1 or 2, automatically convert it to the counterpart Control Unit Stage 1 or 2 (`1 - CU Enclosure Mfg in Progress`, `2 - CU Subsystems Assembled`).
+  - Step 5: If `Device_Stage == "6 - Ready Condition"` and `Mfg_Date` is `null`, stamp `Mfg_Date = zoho.currentdate` (preserving any existing `Mfg_Date`).
 
 ### Workflow 3: On Form Validation & Safety Guard
 - **File**: `scripts/05_devices/form_devices/3_Devices_onvalidate.deluge`
@@ -111,7 +115,7 @@
   - Step 3: Duplicate check: Query `Devices` to prevent duplicate serial numbers.
   - Step 4: Verify syntax via shared `scripts/functions/parse_device_serial.deluge` (must contain "CU" or "OV", and begin with valid `ALT`/`ET` prefix).
   - Step 5: Safety fallback: Ensure `Device_Type`, `Product_Model` lookup (queries `Product_Models` for matching model ID if unassigned), `Lot` lookup (fallback to latest created lot from `Lots`), initial `Device_Stage` (`"0 - Mfg Not Yet Started"`), and `Device_State` (`"Available in Stock"`) are populated. Guard active Edit mode submissions so `"Rentally Active"` / `"Active in Demo"` devices remain at `"6 - Ready Condition"`.
-  - Step 6: Bulk Edit & Compatibility Guard: Prevents assigning Overlay-specific Stages 1–2 to Control Units or Control Unit-specific Stages 1–2 to Overlays.
+  - Step 6: Bulk Edit & Compatibility Guard: Prevents assigning Overlay-specific Stages 1–2 to Control Units or Control Unit-specific Stages 1–2 to Overlays. Stamps `Mfg_Date = zoho.currentdate` once if `Device_Stage == "6 - Ready Condition"` and `Mfg_Date` is still `null`.
 
 ### Workflow 4: On Form Submission Success
 - **File**: `scripts/05_devices/form_devices/4_Devices_onsuccess.deluge`
@@ -140,17 +144,20 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 - **Fields**:
   1. **Select Devices** `[Lookup -> Devices, displaying Serial_Number - Multi-Select]`
      - Field Link Name: `Select_Devices`
-     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action.
+     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; filtered via Native Lookup Filter to exclude `"Rentally Active"` and `"Active in Demo"` devices.
   2. **New Device Stage** `[Dropdown]`
      - Field Link Name: `New_Device_Stage`
      - Choices: Dynamically populated on load via `scripts/functions/get_device_stages.deluge` (`thisapp.get_device_stages("All")` — all 12 unified lifecycle choices: 8 shared stages + CU Stages 1–2 + OV Stages 1–2); no manual Form Builder choices required.
+  3. **Return Report** `[Single Line - Hidden System Helper]`
+     - Field Link Name: `Return_Report`
+     - Behavior: Hidden on load; receives `All_Devices` when opened in a popup from Report Custom Action so Submit refreshes the parent report and closes the modal.
 - **Automated Harmonization Principle**:
   - By default, if the batch contains mixed hardware types (Control Units and Overlays), shared stages (`0`, `3`, `4`, `5`, `6 - Ready Condition`, `Retesting Needed`, `Repair Needed`, `Disinfection Needed`) apply identically to all devices, while hardware-specific Stages 1–2 automatically map to the counterpart stage for the respective hardware (e.g. `1 - CU Enclosure Mfg in Progress` $\leftrightarrow$ `1 - OV in Screen Printing / Welding`).
 - **Workflows**:
   - **On Load**: `scripts/05_devices/stateless_update_stage/1_Update_Device_Stage_onload.deluge`
-    - Dynamically filters `Select_Devices` via Deluge to exclude `"Rentally Active"` and `"Active in Demo"` devices, preserves eligible URL pre-fills and alerts if active units were excluded, and populates `New_Device_Stage` dynamically from `scripts/functions/get_device_stages.deluge`.
+    - Hides `Return_Report`, relies on the Native Lookup Filter for full `Select_Devices` search, validates any URL pre-filled `Select_Devices` IDs (excluding `"Rentally Active"` / `"Active in Demo"` devices and alerting if excluded), and populates `New_Device_Stage` dynamically from `scripts/functions/get_device_stages.deluge`.
   - **On Click of Submit**: `scripts/05_devices/stateless_update_stage/5_1_Update_Device_Stage_onclick_submit.deluge` (delegates to `scripts/functions/handle_update_device_stage.deluge`)
-    - Thin wrapper invokes `thisapp.handle_update_device_stage(...)` inside `try-catch` error protection (`format_error_log`). Validates selection and stage, fetches target device records in 1 batch query, blocks execution if any selected device is `"Rentally Active"` or `"Active in Demo"`, iterates and updates `Device_Stage` with automatic hardware-stage mapping, alerts only on validation/runtime error, and redirects silently to `All_Devices` on success.
+    - Thin wrapper invokes `thisapp.handle_update_device_stage(...)` inside `try-catch` error protection (`format_error_log`). Validates selection and stage, fetches target device records in 1 batch query, blocks execution if any selected device is `"Rentally Active"` or `"Active in Demo"`, iterates and updates `Device_Stage` with automatic hardware-stage mapping, alerts only on validation/runtime error, and refreshes parent report & closes modal (popup) or redirects to `All_Devices` (standalone).
 
 ### B. Utility 2: Update Device Custody (`Update_Device_Custody`)
 - **Form Type**: Stateless Form (No record storage; executes Deluge on submit)
@@ -158,22 +165,25 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 - **Fields**:
   1. **Select Devices** `[Lookup -> Devices, displaying Serial_Number - Multi-Select]`
      - Field Link Name: `Select_Devices`
-     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; dynamically filtered via Deluge to exclude `"Rentally Active"` and `"Active in Demo"` devices.
+     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; filtered via Native Lookup Filter to exclude `"Rentally Active"` and `"Active in Demo"` devices.
   2. **Target Office** `[Lookup -> Offices, displaying Office_Name]`
      - Field Link Name: `Target_Office`
      - Behavior: Displayed side-by-side with `Target_Customer` on load; selecting an office auto-clears `Target_Customer`.
   3. **Target Customer** `[Lookup -> Customers, displaying Customer_Name]`
      - Field Link Name: `Target_Customer`
      - Behavior: Displayed side-by-side with `Target_Office` on load; selecting a customer auto-clears `Target_Office`.
+  4. **Return Report** `[Single Line - Hidden System Helper]`
+     - Field Link Name: `Return_Report`
+     - Behavior: Hidden on load; receives `All_Devices` when opened in a popup from Report Custom Action so Submit refreshes the parent report and closes the modal.
 - **Workflows**:
   - **On Load**: `scripts/05_devices/stateless_update_custody/1_Update_Device_Custody_onload.deluge`
-    - Ensures both `Target_Office` and `Target_Customer` are visible and enabled side-by-side, and dynamically filters `Select_Devices` via Deluge to exclude `"Rentally Active"` and `"Active in Demo"` devices while preserving eligible pre-fills.
+    - Hides `Return_Report`, ensures both `Target_Office` and `Target_Customer` are visible and enabled side-by-side, relies on the Native Lookup Filter for full `Select_Devices` search, and validates only URL pre-filled `Select_Devices` IDs (alerting if active devices were excluded).
   - **On User Input (Target Office)**: `scripts/05_devices/stateless_update_custody/2_1_Update_Device_Custody_onuserinput_target_office.deluge`
     - Auto-clears `Target_Customer` whenever a `Target_Office` is selected.
   - **On User Input (Target Customer)**: `scripts/05_devices/stateless_update_custody/2_2_Update_Device_Custody_onuserinput_target_customer.deluge`
     - Auto-clears `Target_Office` whenever a `Target_Customer` is selected.
   - **On Click of Submit**: `scripts/05_devices/stateless_update_custody/5_1_Update_Device_Custody_onclick_submit.deluge` (delegates to `scripts/functions/handle_update_device_custody.deluge`)
-    - Thin wrapper invokes `thisapp.handle_update_device_custody(...)` inside `try-catch` error protection (`format_error_log`). Validates selections, fetches target devices and checks active states (`"Rentally Active"` / `"Active in Demo"`) plus open `Deployments` (`Deployment_State != "Closed"`). Enforces `"6 - Ready Condition"` when `Target_Customer` is selected. For `Target_Office`: updates `Current_Office`, clears `Current_Customer`, and sets `Device_State = "Available in Stock"`. For `Target_Customer`: updates `Current_Customer`, clears `Current_Office`, and sets `Device_State = "Idle with Customer"` (so devices are parked at the customer site until an active `Deployments` record marks them `"Rentally Active"` or `"Active in Demo"`). Alerts only on validation/runtime error, and redirects silently to `All_Devices` on success.
+    - Thin wrapper invokes `thisapp.handle_update_device_custody(...)` inside `try-catch` error protection (`format_error_log`). Validates selections, fetches target devices and checks active states (`"Rentally Active"` / `"Active in Demo"`) plus open `Deployments` (`Deployment_State != "Closed"`). Enforces `"6 - Ready Condition"` when `Target_Customer` is selected. For `Target_Office`: updates `Current_Office`, clears `Current_Customer`, and sets `Device_State = "Available in Stock"`. For `Target_Customer`: updates `Current_Customer`, clears `Current_Office`, and sets `Device_State = "Idle with Customer"` (so devices are parked at the customer site until an active `Deployments` record marks them `"Rentally Active"` or `"Active in Demo"`). Alerts only on validation/runtime error, and refreshes parent report & closes modal (popup) or redirects to `All_Devices` (standalone).
 
 ### C. Utility 3: Bulk Create Devices (`Bulk_Create_Devices`)
 - **Form Type**: Stateless Form (No record storage; launched from Sidebar navigation; executes Deluge on submit)
@@ -199,12 +209,12 @@ To provide high-speed, user-friendly batch processing without relying on Creator
     - Thin wrapper invokes `thisapp.handle_bulk_create_devices(input.Device_Rows, input.Serial_Numbers)` inside `try-catch`. Reuses `validate_bulk_device_rows` for strict per-row validation (with automatic `Serial_Numbers` fallback if submitted before blur), alerts exact row/field fixes needed on any error, inserts all `Devices` records with `Device_State = "Available in Stock"` once 100% pass, and redirects to `All_Devices`.
 
 ### D. Report Custom Action Integration on `All_Devices`
-- **Action 1**: `Update Stage` -> Validates none of the selected devices are `"Rentally Active"` or `"Active in Demo"`, then opens `Update_Device_Stage` in a pop-up window mapping selected record IDs into `Select_Devices`.
+- **Action 1**: `Update Stage` -> Collects selected device IDs and opens `Update_Device_Stage` in a pop-up window (`Select_Devices` and `Return_Report=All_Devices`); exclusions are alerted inside `On Load` (zero `alert` statements in Report Custom Actions).
   - **Function File**: `scripts/05_devices/report_all_devices/5_1_All_Devices_customaction_open_update_stage.deluge`
   - **Function Signature**: `void open_update_stage(Devices selected_devices)`
-- **Action 2**: `Update Custody` -> Validates none of the selected devices are `"Rentally Active"` or `"Active in Demo"`, then opens `Update_Device_Custody` in a pop-up window mapping selected record IDs into `Select_Devices`.
+- **Action 2**: `Update Custody` -> Collects selected device IDs and opens `Update_Device_Custody` in a pop-up window (`Select_Devices` and `Return_Report=All_Devices`); exclusions are alerted inside `On Load`.
   - **Function File**: `scripts/05_devices/report_all_devices/5_2_All_Devices_customaction_open_update_custody.deluge`
   - **Function Signature**: `void open_update_custody(Devices selected_devices)`
-- **Action 3**: `Deploy Devices` -> Validates 1 or 2 ready devices (at most 1 Control Unit and 1 Overlay, matching `"Idle with Customer"` custody if applicable), then opens `Deployments` in a pre-filled popup window (`Control_Unit`, `Overlay`, `Customer`, and `Return_Report=All_Devices` so submit refreshes `All_Devices`).
+- **Action 3**: `Deploy Devices` -> Smart router: for 1 or 2 ready devices (at most 1 Control Unit and 1 Overlay), opens `Deployments` in a pre-filled popup window (`Control_Unit`, `Overlay`, `Customer`, and `Return_Report=All_Devices`); for `3+` selected devices (or `2+` Control Units / `2+` Overlays), automatically routes to `Bulk_Deploy_Devices` with ready `Select_Control_Units`, `Select_Overlays`, detected `Customer`, `Return_Report=All_Devices`, and any exclusion alerts (`Launch_Alert`).
   - **Function File**: `scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge`
   - **Function Signature**: `void open_deploy_devices(Devices selected_devices)`

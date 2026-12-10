@@ -1,0 +1,51 @@
+// ==============================================================================
+// Module Name  : Rental Items (Form Link Name: Rental_Items)
+// Script Type  : Form Workflow (On Load)
+// Trigger Hook : Created or Edited -> Form Actions -> On Load
+// File Path    : scripts/04_rental_items/1_Rental_Items_onload.deluge
+// Fields Used  : [Item_Name, Rental_Item_ID, Billing_Mode, Rate, HSN_SAC, Product_Model, Description]
+// Cross-Forms  : [Rental_Items, App_Settings] (Integrates with Zoho Books API)
+// Purpose      : Hides and locks Rental_Item_ID and HSN_SAC. In Add mode,
+//                populates un-onboarded active Zoho Books rental items via
+//                get_unonboarded_books_items (try-catch protected, paginated).
+//                In Edit mode, locks Item_Name while allowing Rate, Billing_Mode,
+//                Product_Model, and Description adjustments.
+// Optimization : Delegates paginated Books item fetch & org_id caching to helper.
+// ==============================================================================
+
+hide Rental_Item_ID;
+disable Rental_Item_ID;
+disable HSN_SAC;
+
+if(input.ID == null)
+{
+    enable Item_Name;
+    show Item_Name;
+    show HSN_SAC;
+    enable Billing_Mode;
+    enable Rate;
+    enable Product_Model;
+    enable Description;
+    
+    item_names = thisapp.get_unonboarded_books_items();
+    if(item_names.size() == 1 && item_names.get(0).toString().startsWith("__ERR__|"))
+    {
+        alert item_names.get(0).toString().subString(8);
+    }
+    else
+    {
+        clear input.Item_Name;
+        if(item_names.size() > 0)
+        {
+            input.Item_Name:ui.add(item_names);
+        }
+    }
+}
+else
+{
+    disable Item_Name;
+    enable Billing_Mode;
+    enable Rate;
+    enable Product_Model;
+    enable Description;
+}

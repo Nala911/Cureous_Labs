@@ -150,6 +150,7 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                     {
                         // Pre-compute Pay Per Use billing period before mutating records
                         old_billing_mode = old_dep.Billing_Mode;
+                        old_rental_item = old_dep.Rental_Item;
                         old_rental_rate = old_dep.Rental_Rate;
                         old_gst = old_dep.GST_Amount;
                         old_inv_amt = old_dep.Invoice_Amount;
@@ -158,8 +159,10 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                         old_next_to = old_dep.Next_Billing_To;
                         old_next_period = old_dep.Next_Billing_Period;
                         old_last_billed = old_dep.Last_Billed_Period;
+                        old_notes = old_dep.Notes;
                         
                         new_billing_mode = null;
+                        new_rental_item = null;
                         new_rental_rate = null;
                         new_gst = null;
                         new_inv_amt = null;
@@ -187,30 +190,8 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                         
                         if(err_msg == "")
                         {
-                            cust_rec = Customers[ID == old_cust];
-                            short_cust = "";
-                            if(cust_rec != null && cust_rec.Customer_Name != null)
-                            {
-                                raw_words = cust_rec.Customer_Name.trim().toList(" ");
-                                clean_words = list();
-                                for each w in raw_words
-                                {
-                                    w_trim = w.trim();
-                                    if(w_trim != "" && clean_words.size() < 2)
-                                    {
-                                        clean_words.add(w_trim);
-                                    }
-                                }
-                                if(clean_words.size() >= 2)
-                                {
-                                    short_cust = clean_words.get(0) + " " + clean_words.get(1);
-                                }
-                                else if(clean_words.size() == 1)
-                                {
-                                    short_cust = clean_words.get(0);
-                                }
-                            }
-                            
+                            cu_sn = "";
+                            ov_sn = "";
                             active_ids = list();
                             if(new_cu != null)
                             {
@@ -232,19 +213,20 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 }
                             }
                             
-                            new_summary = short_cust;
                             if(new_cu != null && dev_serial_map.containKey(new_cu))
                             {
-                                new_summary = new_summary + " | " + dev_serial_map.get(new_cu);
+                                cu_sn = dev_serial_map.get(new_cu).toString();
                             }
                             if(new_ov != null && dev_serial_map.containKey(new_ov))
                             {
-                                new_summary = new_summary + " | " + dev_serial_map.get(new_ov);
+                                ov_sn = dev_serial_map.get(new_ov).toString();
                             }
+                            new_summary = thisapp.format_deployment_summary(old_cust, cu_sn, ov_sn);
                             
                             if(old_state == "Rental")
                             {
                                 new_billing_mode = old_billing_mode;
+                                new_rental_item = old_rental_item;
                                 if(old_billing_mode == "Fixed Monthly")
                                 {
                                     new_rental_rate = old_rental_rate;
@@ -288,7 +270,9 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 Deployment_Start_Date = swap_date
                                 Deployment_State = old_state
                                 Deployment_Summary = new_summary
+                                Previous_Deployment = deployment_id
                                 Billing_Mode = new_billing_mode
+                                Rental_Item = new_rental_item
                                 Rental_Rate = new_rental_rate
                                 GST_Amount = new_gst
                                 Invoice_Amount = new_inv_amt
@@ -297,6 +281,7 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 Next_Billing_To = new_next_to
                                 Next_Billing_Period = new_next_period
                                 Last_Billed_Period = new_last_billed
+                                Notes = old_notes
                             ]
                             
                             out_ids = list();
@@ -315,6 +300,10 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 for each dev in swapped_out_devs
                                 {
                                     dev.Device_Stage = device_condition;
+                                    if(device_condition == "6 - Ready Condition" && dev.Mfg_Date == null)
+                                    {
+                                        dev.Mfg_Date = zoho.currentdate;
+                                    }
                                     if(is_collected)
                                     {
                                         dev.Device_State = "Available in Stock";

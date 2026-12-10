@@ -1,0 +1,25 @@
+// ==============================================================================
+// Module Name  : Deployments (Report Link Name: All_Deployments)
+// Script Type  : Report Custom Action Function (Namespace: deployments_actions)
+// Trigger Hook : Report Header / Top Bar (No Selection) -> Bulk Deploy
+// File Path    : scripts/07_deployments/report_all_deployments/5_4_All_Deployments_customaction_open_bulk_deploy.deluge
+// Fields Used  : None
+// Cross-Forms  : [Bulk_Deploy_Devices]
+// Purpose      : Launches Bulk_Deploy_Devices in a popup modal from the
+//                All_Deployments report header with Return_Report=All_Deployments
+//                so Submit refreshes the parent report and closes cleanly.
+// Optimization : Zero database queries. Direct modal launch.
+// ==============================================================================
+
+void open_bulk_deploy()
+{
+    try
+    {
+        openUrl("#Form:Bulk_Deploy_Devices?Return_Report=All_Deployments", "popup window", "height=780px,width=920px");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_bulk_deploy", "scripts/07_deployments/report_all_deployments/5_4_All_Deployments_customaction_open_bulk_deploy.deluge", "All_Deployments Header -> Bulk Deploy", "" + e.lineNo, "" + e.type, "" + e.message, "header_launch");
+        info err_log;
+    }
+}

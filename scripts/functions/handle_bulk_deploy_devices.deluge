@@ -1,0 +1,258 @@
+// ==============================================================================
+// Module Name  : Bulk Deploy Devices (Atomic Submit Handler)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Bulk_Deploy_Devices -> Submit Button -> On Click
+// File Path    : scripts/functions/handle_bulk_deploy_devices.deluge
+// Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
+//                 Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
+//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
+//                 Deployment_Summary, Control_Unit, Overlay, Device_State,
+//                 Current_Customer, Current_Office]
+// Cross-Forms  : [Deployments, Devices, Product_Models, Customers]
+// Purpose      : Performs final atomic server-side validation across header &
+//                Deployment_Rows via validate_bulk_deployment_rows, batch-inserts
+//                active Deployments records, and syncs all affected Devices in a
+//                single batched query inside try-catch protection.
+// Optimization : Zero DB queries inside the Deployments insert loop (pre-computes
+//                customer summary prefix & billing period once); 1 batch Devices
+//                update loop after inserts.
+// ==============================================================================
+
+string handle_bulk_deploy_devices(int customer_id, date start_date, string deployment_state, string billing_mode, date next_from, date next_to, string deployment_rows_text)
+{
+    err_msg = "";
+    try
+    {
+        // 1. Validate mandatory header fields
+        if(customer_id == null)
+        {
+            return "Customer is mandatory. Please select the target hospital/customer.";
+        }
+        if(start_date == null)
+        {
+            return "Deployment Start Date is mandatory.";
+        }
+        if(deployment_state != "Rental" && deployment_state != "Demo")
+        {
+            return "Deployment State must be 'Rental' or 'Demo'.";
+        }
+        
+        eff_mode = "";
+        eff_from = null;
+        eff_to = null;
+        eff_day = null;
+        eff_period = "";
+        
+        if(deployment_state == "Rental")
+        {
+            if(billing_mode != "Pay Per Use" && billing_mode != "Fixed Monthly")
+            {
+                return "Billing Mode is mandatory for Rental deployments ('Pay Per Use' or 'Fixed Monthly').";
+            }
+            eff_mode = billing_mode;
+            eff_from = next_from;
+            if(eff_from == null)
+            {
+                if(eff_mode == "Pay Per Use")
+                {
+                    eff_from = zoho.currentdate;
+                }
+                else
+                {
+                    eff_from = start_date;
+                }
+            }
+            eff_to = next_to;
+            if(eff_to == null)
+            {
+                c_res = thisapp.compute_billing_period(eff_from, eff_mode, eff_from.getDay());
+                if(c_res.containKey("_error") && c_res.get("_error") != null && c_res.get("_error") != "")
+                {
+                    return c_res.get("_error").toString();
+                }
+                eff_to = c_res.get("to");
+            }
+            if(eff_to < eff_from)
+            {
+                return "Invalid Billing Period: Next Billing To cannot be earlier than Next Billing From.";
+            }
+            eff_day = eff_from.getDay();
+            eff_period = eff_from.toString("dd MMM yy") + " - " + eff_to.toString("dd MMM yy");
+        }
+        
+        // 2. Final server-side validation gate across all Deployment_Rows
+        val_res = thisapp.validate_bulk_deployment_rows(deployment_rows_text, customer_id, deployment_state, eff_mode, start_date, eff_from, eff_to, "");
+        if(val_res.get("has_data_rows") != "true")
+        {
+            return "No deployment rows entered. Select Control Units / Overlays above or enter rows in Deployment Rows.";
+        }
+        if(val_res.get("is_valid") != "true")
+        {
+            if(val_res.get("error_alert") != null && val_res.get("error_alert") != "")
+            {
+                return val_res.get("error_alert").toString();
+            }
+            return "Please resolve all errors in Deployment Rows before submitting.";
+        }
+        
+        resolved_csv = val_res.get("resolved_csv").toString();
+        if(resolved_csv.trim() == "")
+        {
+            return "No valid rows found to deploy.";
+        }
+        
+        // 3. Pre-compute customer short prefix once (saves N queries during insert loop)
+        cust_prefix = thisapp.format_deployment_summary(customer_id, "", "");
+        
+        // 4. Insert Deployments & collect affected Device IDs for 1 batched sync
+        all_dev_ids = list();
+        is_fixed = (deployment_state == "Rental" && eff_mode == "Fixed Monthly");
+        is_rental = (deployment_state == "Rental");
+        
+        for each r_line in resolved_csv.toList("\n")
+        {
+            if(r_line.trim() != "")
+            {
+                safe_line = r_line + "|_END_";
+                cols = safe_line.toList("|");
+                if(cols.size() >= 6)
+                {
+                    cu_id_str = cols.get(0).toString().trim();
+                    ov_id_str = cols.get(1).toString().trim();
+                    rate_str = cols.get(2).toString().trim();
+                    cu_sn = cols.get(3).toString().trim();
+                    ov_sn = cols.get(4).toString().trim();
+                    
+                    cu_id_val = null;
+                    if(cu_id_str != "" && cu_id_str != "0")
+                    {
+                        cu_id_val = cu_id_str.toLong();
+                        if(!all_dev_ids.contains(cu_id_val))
+                        {
+                            all_dev_ids.add(cu_id_val);
+                        }
+                    }
+                    ov_id_val = null;
+                    if(ov_id_str != "" && ov_id_str != "0")
+                    {
+                        ov_id_val = ov_id_str.toLong();
+                        if(!all_dev_ids.contains(ov_id_val))
+                        {
+                            all_dev_ids.add(ov_id_val);
+                        }
+                    }
+                    
+                    dep_sum = cust_prefix;
+                    if(cu_sn != "")
+                    {
+                        if(dep_sum != "")
+                        {
+                            dep_sum = dep_sum + " | " + cu_sn;
+                        }
+                        else
+                        {
+                            dep_sum = cu_sn;
+                        }
+                    }
+                    if(ov_sn != "")
+                    {
+                        if(dep_sum != "")
+                        {
+                            dep_sum = dep_sum + " | " + ov_sn;
+                        }
+                        else
+                        {
+                            dep_sum = ov_sn;
+                        }
+                    }
+                    
+                    if(is_fixed)
+                    {
+                        r_rate = rate_str.toDecimal();
+                        r_gst = (r_rate * 0.05).round(2);
+                        r_inv = r_rate + r_gst;
+                        insert into Deployments
+                        [
+                            Customer = customer_id
+                            Control_Unit = cu_id_val
+                            Overlay = ov_id_val
+                            Deployment_Start_Date = start_date
+                            Deployment_State = "Rental"
+                            Deployment_Summary = dep_sum
+                            Billing_Mode = "Fixed Monthly"
+                            Rental_Rate = r_rate
+                            GST_Amount = r_gst
+                            Invoice_Amount = r_inv
+                            Billing_Day = eff_day
+                            Next_Billing_From = eff_from
+                            Next_Billing_To = eff_to
+                            Next_Billing_Period = eff_period
+                        ];
+                    }
+                    else if(is_rental)
+                    {
+                        insert into Deployments
+                        [
+                            Customer = customer_id
+                            Control_Unit = cu_id_val
+                            Overlay = ov_id_val
+                            Deployment_Start_Date = start_date
+                            Deployment_State = "Rental"
+                            Deployment_Summary = dep_sum
+                            Billing_Mode = "Pay Per Use"
+                            Rental_Rate = null
+                            GST_Amount = null
+                            Invoice_Amount = null
+                            Billing_Day = eff_day
+                            Next_Billing_From = eff_from
+                            Next_Billing_To = eff_to
+                            Next_Billing_Period = eff_period
+                        ];
+                    }
+                    else
+                    {
+                        insert into Deployments
+                        [
+                            Customer = customer_id
+                            Control_Unit = cu_id_val
+                            Overlay = ov_id_val
+                            Deployment_Start_Date = start_date
+                            Deployment_State = "Demo"
+                            Deployment_Summary = dep_sum
+                            Billing_Mode = null
+                            Rental_Rate = null
+                            GST_Amount = null
+                            Invoice_Amount = null
+                            Billing_Day = null
+                            Next_Billing_From = null
+                            Next_Billing_To = null
+                            Next_Billing_Period = null
+                        ];
+                    }
+                }
+            }
+        }
+        
+        // 5. Batch-update all deployed Devices in 1 query
+        if(all_dev_ids.size() > 0)
+        {
+            target_dev_state = "Rentally Active";
+            if(deployment_state == "Demo")
+            {
+                target_dev_state = "Active in Demo";
+            }
+            for each dev_upd in Devices[ID in all_dev_ids]
+            {
+                dev_upd.Device_State = target_dev_state;
+                dev_upd.Current_Customer = customer_id;
+                dev_upd.Current_Office = null;
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "customer=" + customer_id + " | state=" + deployment_state + " | mode=" + billing_mode;
+        err_msg = thisapp.format_error_log("handle_bulk_deploy_devices", "scripts/functions/handle_bulk_deploy_devices.deluge", "Bulk_Deploy_Devices -> Submit", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return err_msg;
+}

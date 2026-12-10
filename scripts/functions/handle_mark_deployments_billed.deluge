@@ -1,59 +1,107 @@
 // ==============================================================================
-// Module Name  : Mark Deployments Billed (Action Handler Function)
+// Module Name  : Mark Deployments Billed (Action & Draft Invoice Handler)
 // Script Type  : Standalone Deluge Function (Namespace: Default)
 // Trigger Hook : Called by Mark_Deployments_Billed -> Submit -> On Click
 // File Path    : scripts/functions/handle_mark_deployments_billed.deluge
-// Fields Used  : [Deployments]
-// Cross-Forms  : [Deployments]
-// Purpose      : Validates billing eligibility across selected deployments and
-//                batch-advances or clears billing periods inside try-catch.
-// Optimization : Single batch fetch [ID in deployment_ids] prevents loop queries.
+// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Invoice_Notes]
+// Cross-Forms  : [Deployments, Billing_Logs, Rental_Items, Customers, Devices, App_Settings]
+// Purpose      : 1. Validates pending periods & checks Billing_Logs idempotency
+//                   so the same (Deployment, Billing_Period) can never be billed
+//                   twice.
+//                2. If "Create Draft Invoice in Zoho Books": creates 1
+//                   consolidated Draft Invoice per Customer on books.zoho.in
+//                   with all selected Fixed Monthly items & device/period details.
+//                3. Inserts Billing_Logs audit records and advances (or clears
+//                   for Closed/Idle) Next_Billing_* on each Deployment.
+// Optimization : Single batch queries for Deployments, Billing_Logs, Customers,
+//                Rental_Items, and Devices; zero queries inside loops.
 // ==============================================================================
 
-string handle_mark_deployments_billed(list deployment_ids)
+string handle_mark_deployments_billed(list deployment_ids, string billing_action, date invoice_date, string manual_ref, string notes)
 {
     err_msg = "";
     try
     {
         if(deployment_ids == null || deployment_ids.isEmpty())
         {
-            err_msg = "Please select at least one deployment with a pending billing period.";
+            return "Please select at least one deployment with a pending billing period.";
         }
-        else
+        
+        selected_deps = Deployments[ID in deployment_ids];
+        if(selected_deps.count() == 0)
         {
-            selected_deps = Deployments[ID in deployment_ids];
-            if(selected_deps.count() == 0)
+            return "No matching deployment records found for the selected IDs.";
+        }
+        
+        is_books_draft = (billing_action == "Create Draft Invoice in Zoho Books");
+        eff_billed_date = zoho.currentdate;
+        if(is_books_draft && invoice_date != null)
+        {
+            eff_billed_date = invoice_date;
+        }
+        clean_ref = "";
+        if(manual_ref != null)
+        {
+            clean_ref = manual_ref.trim();
+        }
+        extra_note = "";
+        if(notes != null)
+        {
+            extra_note = notes.trim();
+        }
+        
+        // 1. Collect IDs & check existing Billing_Logs for idempotency (batch query)
+        existing_log_keys = list();
+        for each b_log in Billing_Logs[Deployment in deployment_ids]
+        {
+            if(b_log.Deployment != null && b_log.Billing_Period != null)
             {
-                err_msg = "No matching deployment records found for the selected IDs.";
+                existing_log_keys.add(b_log.Deployment.toString() + "|" + b_log.Billing_Period.trim());
             }
-            else
+        }
+        
+        cust_ids = list();
+        cust_id_order = list();
+        ri_ids = list();
+        dev_ids = list();
+        next_cycle_map = map();
+        anchor_map = map();
+        period_lbl_map = map();
+        
+        for each dep in selected_deps
+        {
+            if(err_msg == "")
             {
-                precheck_ok = true;
-                for each dep in selected_deps
+                if(dep.Deployment_State == "Demo" || dep.Next_Billing_From == null || dep.Next_Billing_To == null)
                 {
-                    if(precheck_ok)
-                    {
-                        if(dep.Next_Billing_From == null || dep.Next_Billing_To == null)
-                        {
-                            err_msg = "Action Blocked: One or more selected deployments have no pending billing period.";
-                            precheck_ok = false;
-                        }
-                        else if(dep.Deployment_State != "Closed" && (dep.Billing_Mode == null || dep.Billing_Mode == ""))
-                        {
-                            err_msg = "Action Blocked: One or more active deployments are missing a Billing Mode.";
-                            precheck_ok = false;
-                        }
-                    }
+                    err_msg = "Action Blocked: Deployment '" + dep.Deployment_Summary + "' has no pending billing period.";
                 }
-                
-                if(precheck_ok)
+                else
                 {
-                    // Pre-compute next cycles for all non-closed deployments before mutating
-                    next_cycle_map = map();
-                    anchor_map = map();
-                    for each dep in selected_deps
+                    period_lbl = dep.Next_Billing_Period;
+                    if(period_lbl == null || period_lbl == "")
                     {
-                        if(dep.Deployment_State != "Closed" && err_msg == "")
+                        period_lbl = dep.Next_Billing_From.toString("dd MMM yy") + " - " + dep.Next_Billing_To.toString("dd MMM yy");
+                    }
+                    period_lbl = period_lbl.trim();
+                    period_lbl_map.put(dep.ID, period_lbl);
+                    
+                    dup_key = dep.ID.toString() + "|" + period_lbl;
+                    if(existing_log_keys.contains(dup_key))
+                    {
+                        err_msg = "Duplicate Billing Blocked:\n\n'" + dep.Deployment_Summary + "' is already billed for period '" + period_lbl + "' in Billing Logs.";
+                    }
+                    else if(is_books_draft && dep.Billing_Mode != "Fixed Monthly")
+                    {
+                        err_msg = "Action Blocked:\n\n'" + dep.Deployment_Summary + "' is '" + dep.Billing_Mode + "'. Only 'Fixed Monthly' deployments can generate automatic Books Draft Invoices right now. Switch Billing Action to 'Mark Billed Only'.";
+                    }
+                    else if(dep.Deployment_State == "Rental")
+                    {
+                        if(dep.Billing_Mode == null || dep.Billing_Mode == "")
+                        {
+                            err_msg = "Action Blocked: Deployment '" + dep.Deployment_Summary + "' is missing a Billing Mode.";
+                        }
+                        else
                         {
                             anchor_day = dep.Billing_Day;
                             if(anchor_day == null || anchor_day < 1)
@@ -72,33 +120,235 @@ string handle_mark_deployments_billed(list deployment_ids)
                             }
                         }
                     }
-                    
-                    if(err_msg == "")
+                }
+                
+                if(dep.Customer != null && !cust_ids.contains(dep.Customer))
+                {
+                    cust_ids.add(dep.Customer);
+                    cust_id_order.add(dep.Customer);
+                }
+                if(dep.Rental_Item != null && !ri_ids.contains(dep.Rental_Item))
+                {
+                    ri_ids.add(dep.Rental_Item);
+                }
+                if(dep.Control_Unit != null && !dev_ids.contains(dep.Control_Unit))
+                {
+                    dev_ids.add(dep.Control_Unit);
+                }
+                if(dep.Overlay != null && !dev_ids.contains(dep.Overlay))
+                {
+                    dev_ids.add(dep.Overlay);
+                }
+            }
+        }
+        
+        if(err_msg != "")
+        {
+            return err_msg;
+        }
+        
+        if(is_books_draft)
+        {
+            // 2. Pre-load Books Org ID, Customers, Rental_Items, Devices (batch queries)
+            org_res = thisapp.get_books_org_id();
+            if(org_res.get("_error") != null && org_res.get("_error") != "")
+            {
+                return org_res.get("_error").toString();
+            }
+            org_id = org_res.get("org_id").toString();
+            if(org_id == "")
+            {
+                return "Zoho Books Organization ID is empty. Verify App_Settings -> BOOKS_ORG_ID.";
+            }
+            
+            cust_books_map = map();
+            cust_name_map = map();
+            if(cust_ids.size() > 0)
+            {
+                for each c_rec in Customers[ID in cust_ids]
+                {
+                    cust_name_map.put(c_rec.ID, c_rec.Customer_Name);
+                    if(c_rec.Customer_ID != null && c_rec.Customer_ID > 0)
                     {
+                        cust_books_map.put(c_rec.ID, c_rec.Customer_ID.toString());
+                    }
+                }
+            }
+            
+            ri_books_map = map();
+            ri_name_map = map();
+            if(ri_ids.size() > 0)
+            {
+                for each ri_rec in Rental_Items[ID in ri_ids]
+                {
+                    ri_name_map.put(ri_rec.ID, ri_rec.Item_Name);
+                    if(ri_rec.Rental_Item_ID != null && ri_rec.Rental_Item_ID.trim() != "")
+                    {
+                        ri_books_map.put(ri_rec.ID, ri_rec.Rental_Item_ID.trim());
+                    }
+                }
+            }
+            
+            dev_sn_map = map();
+            if(dev_ids.size() > 0)
+            {
+                for each dv in Devices[ID in dev_ids]
+                {
+                    dev_sn_map.put(dv.ID, dv.Serial_Number);
+                }
+            }
+            
+            // Pre-validate every Books requirement BEFORE creating any Draft Invoice
+            for each dep in selected_deps
+            {
+                if(err_msg == "")
+                {
+                    if(dep.Customer == null || !cust_books_map.containKey(dep.Customer))
+                    {
+                        err_msg = "Missing Zoho Books Customer ID for deployment '" + dep.Deployment_Summary + "'.";
+                    }
+                    else if(dep.Rental_Item == null || !ri_books_map.containKey(dep.Rental_Item))
+                    {
+                        err_msg = "Missing Rental Item (Books Item ID) on deployment '" + dep.Deployment_Summary + "'. Edit the deployment and link its Rental Item first.";
+                    }
+                    else if(dep.Rental_Rate == null || dep.Rental_Rate <= 0)
+                    {
+                        err_msg = "Invalid Rental Rate on deployment '" + dep.Deployment_Summary + "'. Fixed Monthly rate must be greater than 0.";
+                    }
+                }
+            }
+            
+            if(err_msg != "")
+            {
+                return err_msg;
+            }
+            
+            // 3. Create 1 consolidated Zoho Books Draft Invoice per Customer group
+            inv_date_str = eff_billed_date.toString("yyyy-MM-dd");
+            for each c_id in cust_id_order
+            {
+                if(err_msg == "")
+                {
+                    line_items_list = list();
+                    for each dep in selected_deps
+                    {
+                        if(dep.Customer == c_id)
+                        {
+                            p_lbl = period_lbl_map.get(dep.ID).toString();
+                            line_desc = "Period: " + p_lbl;
+                            if(dep.Control_Unit != null && dev_sn_map.containKey(dep.Control_Unit))
+                            {
+                                line_desc = line_desc + " | CU: " + dev_sn_map.get(dep.Control_Unit).toString();
+                            }
+                            if(dep.Overlay != null && dev_sn_map.containKey(dep.Overlay))
+                            {
+                                line_desc = line_desc + " | OV: " + dev_sn_map.get(dep.Overlay).toString();
+                            }
+                            if(dep.Notes != null && dep.Notes.trim() != "")
+                            {
+                                line_desc = line_desc + " | " + dep.Notes.trim();
+                            }
+                            
+                            item_map = map();
+                            item_map.put("item_id", ri_books_map.get(dep.Rental_Item).toString());
+                            item_map.put("rate", dep.Rental_Rate);
+                            item_map.put("quantity", 1);
+                            item_map.put("description", line_desc);
+                            line_items_list.add(item_map);
+                        }
+                    }
+                    
+                    inv_payload = map();
+                    inv_payload.put("customer_id", cust_books_map.get(c_id).toString());
+                    inv_payload.put("date", inv_date_str);
+                    inv_payload.put("status", "draft");
+                    inv_payload.put("line_items", line_items_list);
+                    if(extra_note != "")
+                    {
+                        inv_payload.put("notes", extra_note);
+                    }
+                    
+                    books_res = thisapp.create_books_draft_invoice(org_id, inv_payload);
+                    if(books_res.get("_error") != null && books_res.get("_error") != "")
+                    {
+                        err_msg = books_res.get("_error").toString();
+                    }
+                    else
+                    {
+                        b_inv_id = books_res.get("invoice_id").toString();
+                        b_inv_num = books_res.get("invoice_number").toString();
+                        b_inv_url = books_res.get("invoice_url").toString();
+                        
+                        // Record Billing_Logs and advance Deployments only after Books Draft succeeds
                         for each dep in selected_deps
                         {
-                            period_lbl = dep.Next_Billing_Period;
-                            if(period_lbl == null || period_lbl == "")
+                            if(dep.Customer == c_id)
                             {
-                                period_lbl = dep.Next_Billing_From.toString("dd MMM yy") + " - " + dep.Next_Billing_To.toString("dd MMM yy");
-                            }
-                            dep.Last_Billed_Period = period_lbl;
-                            
-                            if(dep.Deployment_State == "Closed")
-                            {
-                                dep.Next_Billing_From = null;
-                                dep.Next_Billing_To = null;
-                                dep.Next_Billing_Period = null;
-                            }
-                            else if(next_cycle_map.containKey(dep.ID))
-                            {
-                                next_cycle = next_cycle_map.get(dep.ID);
-                                if(next_cycle.containKey("label"))
+                                p_lbl = period_lbl_map.get(dep.ID).toString();
+                                b_rate = dep.Rental_Rate;
+                                b_gst = ifnull(dep.GST_Amount, (b_rate * 0.05).round(2));
+                                b_tot = ifnull(dep.Invoice_Amount, b_rate + b_gst);
+                                d_note = "";
+                                if(dep.Notes != null && dep.Notes.trim() != "")
                                 {
-                                    dep.Billing_Day = anchor_map.get(dep.ID);
-                                    dep.Next_Billing_From = next_cycle.get("from");
-                                    dep.Next_Billing_To = next_cycle.get("to");
-                                    dep.Next_Billing_Period = next_cycle.get("label");
+                                    d_note = dep.Notes.trim();
+                                }
+                                if(extra_note != "")
+                                {
+                                    if(d_note != "")
+                                    {
+                                        d_note = d_note + " | " + extra_note;
+                                    }
+                                    else
+                                    {
+                                        d_note = extra_note;
+                                    }
+                                }
+                                
+                                log_dep_id = dep.ID;
+                                log_cust_id = dep.Customer;
+                                log_ri_id = dep.Rental_Item;
+                                log_mode = dep.Billing_Mode;
+                                log_from = dep.Next_Billing_From;
+                                log_to = dep.Next_Billing_To;
+                                
+                                insert into Billing_Logs
+                                [
+                                    Customer = log_cust_id
+                                    Deployment = log_dep_id
+                                    Billing_Mode = log_mode
+                                    Billing_Period = p_lbl
+                                    Period_Start = log_from
+                                    Period_End = log_to
+                                    Rental_Item = log_ri_id
+                                    Rental_Rate = b_rate
+                                    GST_Amount = b_gst
+                                    Invoice_Amount = b_tot
+                                    Invoice_Source = "Books Draft (Auto)"
+                                    Books_Invoice_ID = b_inv_id
+                                    Books_Invoice_Number = b_inv_num
+                                    Books_Invoice_URL = b_inv_url
+                                    Billed_Date = eff_billed_date
+                                    Notes = d_note
+                                ]
+                                
+                                dep.Last_Billed_Period = p_lbl;
+                                if(dep.Deployment_State == "Closed" || dep.Deployment_State == "Idle")
+                                {
+                                    dep.Next_Billing_From = null;
+                                    dep.Next_Billing_To = null;
+                                    dep.Next_Billing_Period = null;
+                                }
+                                else if(next_cycle_map.containKey(dep.ID))
+                                {
+                                    next_cycle = next_cycle_map.get(dep.ID);
+                                    if(next_cycle.containKey("label"))
+                                    {
+                                        dep.Billing_Day = anchor_map.get(dep.ID);
+                                        dep.Next_Billing_From = next_cycle.get("from");
+                                        dep.Next_Billing_To = next_cycle.get("to");
+                                        dep.Next_Billing_Period = next_cycle.get("label");
+                                    }
                                 }
                             }
                         }
@@ -106,10 +356,105 @@ string handle_mark_deployments_billed(list deployment_ids)
                 }
             }
         }
+        else
+        {
+            // 4. Mark Billed Only (Pay Per Use or external manual invoice)
+            for each dep in selected_deps
+            {
+                p_lbl = period_lbl_map.get(dep.ID).toString();
+                log_dep_id = dep.ID;
+                log_cust_id = dep.Customer;
+                log_mode = dep.Billing_Mode;
+                log_from = dep.Next_Billing_From;
+                log_to = dep.Next_Billing_To;
+                b_rate = dep.Rental_Rate;
+                b_gst = dep.GST_Amount;
+                b_tot = dep.Invoice_Amount;
+                
+                d_note = "";
+                if(dep.Notes != null && dep.Notes.trim() != "")
+                {
+                    d_note = dep.Notes.trim();
+                }
+                if(extra_note != "")
+                {
+                    if(d_note != "")
+                    {
+                        d_note = d_note + " | " + extra_note;
+                    }
+                    else
+                    {
+                        d_note = extra_note;
+                    }
+                }
+                
+                if(dep.Rental_Item != null)
+                {
+                    log_ri_id = dep.Rental_Item;
+                    insert into Billing_Logs
+                    [
+                        Customer = log_cust_id
+                        Deployment = log_dep_id
+                        Billing_Mode = log_mode
+                        Billing_Period = p_lbl
+                        Period_Start = log_from
+                        Period_End = log_to
+                        Rental_Item = log_ri_id
+                        Rental_Rate = b_rate
+                        GST_Amount = b_gst
+                        Invoice_Amount = b_tot
+                        Invoice_Source = "Manual Reference"
+                        Books_Invoice_ID = ""
+                        Books_Invoice_Number = clean_ref
+                        Billed_Date = eff_billed_date
+                        Notes = d_note
+                    ]
+                }
+                else
+                {
+                    insert into Billing_Logs
+                    [
+                        Customer = log_cust_id
+                        Deployment = log_dep_id
+                        Billing_Mode = log_mode
+                        Billing_Period = p_lbl
+                        Period_Start = log_from
+                        Period_End = log_to
+                        Rental_Rate = b_rate
+                        GST_Amount = b_gst
+                        Invoice_Amount = b_tot
+                        Invoice_Source = "Manual Reference"
+                        Books_Invoice_ID = ""
+                        Books_Invoice_Number = clean_ref
+                        Billed_Date = eff_billed_date
+                        Notes = d_note
+                    ]
+                }
+                
+                dep.Last_Billed_Period = p_lbl;
+                if(dep.Deployment_State == "Closed" || dep.Deployment_State == "Idle")
+                {
+                    dep.Next_Billing_From = null;
+                    dep.Next_Billing_To = null;
+                    dep.Next_Billing_Period = null;
+                }
+                else if(next_cycle_map.containKey(dep.ID))
+                {
+                    next_cycle = next_cycle_map.get(dep.ID);
+                    if(next_cycle.containKey("label"))
+                    {
+                        dep.Billing_Day = anchor_map.get(dep.ID);
+                        dep.Next_Billing_From = next_cycle.get("from");
+                        dep.Next_Billing_To = next_cycle.get("to");
+                        dep.Next_Billing_Period = next_cycle.get("label");
+                    }
+                }
+            }
+        }
     }
     catch (e)
     {
-        ctx = "Deployments=" + deployment_ids;
+        ctx = "Deployments=" + deployment_ids + " | Action=" + billing_action + " | Invoice_Date=" + invoice_date;
         err_msg = thisapp.format_error_log("handle_mark_deployments_billed", "scripts/functions/handle_mark_deployments_billed.deluge", "Mark_Deployments_Billed -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
     }
     return err_msg;

@@ -3,14 +3,19 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments]
-// Cross-Forms  : [Deployments, Customers]
-// Purpose      : Defaults Show_Due_Only to true and Billing_Mode_Filter to "All".
-//                Populates Customer choices with pending customers. Keeps
-//                Deployments empty/disabled until a Customer is selected (or
-//                auto-resolved from URL pre-fill).
-// Optimization : Uses typed list functions; zero loop queries.
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Selection_Summary, Return_Report]
+// Cross-Forms  : [Deployments, Customers, Rental_Items]
+// Purpose      : Hides Return_Report helper, disables Selection_Summary, defaults
+//                Show_Due_Only to true, Invoice_Date to today, and Billing_Mode_Filter
+//                to "All". Populates Customer choices with pending customers,
+//                populates Deployments when Customer is resolved, and refreshes
+//                smart Billing_Action + live Selection_Summary preview.
+// Optimization : Uses typed list/map functions; zero loop queries.
 // ==============================================================================
+
+hide Return_Report;
+disable Selection_Summary;
+input.Invoice_Date = zoho.currentdate;
 
 // 1. Default Billing_Mode_Filter and Show_Due_Only (ON by default)
 if(input.Billing_Mode_Filter == null || input.Billing_Mode_Filter == "")
@@ -96,7 +101,32 @@ else
     disable Deployments;
 }
 
-// 6. Alert only if zero pending customers exist or invalid/excluded URL IDs were skipped
+// 6. Initialize smart Billing_Action, Invoice_Date/Reference visibility, and Selection_Summary
+prev = thisapp.get_mark_billed_preview(kept_ids, "");
+prev_err = prev.get("_error");
+if(prev_err != null && prev_err != "")
+{
+    input.Selection_Summary = "Preview error: check alert log.";
+    alert prev_err;
+}
+else
+{
+    input.Selection_Summary = prev.get("summary_text");
+    rec_act = prev.get("recommended_action");
+    input.Billing_Action = rec_act;
+    if(rec_act == "Create Draft Invoice in Zoho Books")
+    {
+        show Invoice_Date;
+        hide Invoice_Reference;
+    }
+    else
+    {
+        hide Invoice_Date;
+        show Invoice_Reference;
+    }
+}
+
+// 7. Alert only if zero pending customers exist or invalid/excluded URL IDs were skipped
 if(cust_ids.size() == 0)
 {
     alert "No deployments currently have a pending billing period.";

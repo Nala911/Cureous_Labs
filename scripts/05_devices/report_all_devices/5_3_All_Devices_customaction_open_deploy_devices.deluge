@@ -4,11 +4,12 @@
 // Trigger Hook : Report Actions -> For Multiple Records -> Deploy Devices
 // File Path    : scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge
 // Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
-// Cross-Forms  : [Deployments]
-// Purpose      : Validates 1 or 2 selected ready devices (at most 1 Control Unit
-//                and 1 Overlay, matching Idle with Customer custody if any) and
-//                opens Deployments in a pre-filled popup modal with
-//                Return_Report=All_Devices so Submit refreshes All_Devices.
+// Cross-Forms  : [Deployments, Bulk_Deploy_Devices]
+// Purpose      : Smart deployment router from All_Devices: opens single-pair
+//                Deployments for <= 2 valid ready devices (at most 1 CU & 1 OV),
+//                and automatically routes 3+ selected devices (or 2+ CUs / 2+ OVs)
+//                to Bulk_Deploy_Devices pre-filled with ready Control Units,
+//                Overlays, Customer custody, and Return_Report=All_Devices.
 // Optimization : Reads directly from selected_devices collection. Zero queries.
 // ==============================================================================
 
@@ -56,64 +57,93 @@ void open_deploy_devices(Devices selected_devices)
             }
         }
         
-        // 2. Determine validation error code (handled via alert in Deployments On Load)
-        err_code = "";
-        if(total_count == 0)
-        {
-            err_code = "NONE_SELECTED";
-        }
-        else if(total_count > 2)
-        {
-            err_code = "TOO_MANY";
-        }
-        else if(active_count > 0)
-        {
-            err_code = "ALREADY_ACTIVE";
-        }
-        else if(not_ready_count > 0)
-        {
-            err_code = "NOT_READY";
-        }
-        else if(cu_ids.size() > 1)
-        {
-            err_code = "TWO_CU";
-        }
-        else if(ov_ids.size() > 1)
-        {
-            err_code = "TWO_OV";
-        }
-        else if(idle_customers.size() > 1)
-        {
-            err_code = "CUSTODY_MISMATCH";
-        }
+        // 2. Determine routing: Single-pair Deployments vs. Bulk_Deploy_Devices
+        is_bulk_route = (total_count > 2 || cu_ids.size() > 1 || ov_ids.size() > 1);
         
-        // 3. Launch Deployments popup with Return_Report=All_Devices & pre-fills
-        url_params = "Return_Report=All_Devices";
-        if(err_code != "")
+        if(is_bulk_route)
         {
-            url_params = url_params + "&Launch_Alert=" + err_code;
-        }
-        else
-        {
-            if(cu_ids.size() == 1)
+            url_params = "Return_Report=All_Devices";
+            if(cu_ids.size() > 0)
             {
-                url_params = url_params + "&Control_Unit=" + cu_ids.get(0);
+                url_params = url_params + "&Select_Control_Units=" + cu_ids;
             }
-            if(ov_ids.size() == 1)
+            if(ov_ids.size() > 0)
             {
-                url_params = url_params + "&Overlay=" + ov_ids.get(0);
+                url_params = url_params + "&Select_Overlays=" + ov_ids;
             }
             if(idle_customers.size() == 1)
             {
                 url_params = url_params + "&Customer=" + idle_customers.get(0);
             }
+            
+            excluded_count = active_count + not_ready_count;
+            if(idle_customers.size() > 1)
+            {
+                url_params = url_params + "&Launch_Alert=CUSTODY_MISMATCH";
+            }
+            else if(excluded_count > 0)
+            {
+                url_params = url_params + "&Launch_Alert=EXCLUDED:" + excluded_count;
+            }
+            
+            openUrl("#Form:Bulk_Deploy_Devices?" + url_params, "popup window", "height=780px,width=920px");
         }
-        
-        openUrl("#Form:Deployments?" + url_params, "popup window", "height=720px,width=820px");
+        else
+        {
+            err_code = "";
+            if(total_count == 0)
+            {
+                err_code = "NONE_SELECTED";
+            }
+            else if(active_count > 0)
+            {
+                err_code = "ALREADY_ACTIVE";
+            }
+            else if(not_ready_count > 0)
+            {
+                err_code = "NOT_READY";
+            }
+            else if(cu_ids.size() > 1)
+            {
+                err_code = "TWO_CU";
+            }
+            else if(ov_ids.size() > 1)
+            {
+                err_code = "TWO_OV";
+            }
+            else if(idle_customers.size() > 1)
+            {
+                err_code = "CUSTODY_MISMATCH";
+            }
+            
+            // Launch single-pair Deployments popup with Return_Report=All_Devices & pre-fills
+            url_params = "Return_Report=All_Devices";
+            if(err_code != "")
+            {
+                url_params = url_params + "&Launch_Alert=" + err_code;
+            }
+            else
+            {
+                if(cu_ids.size() == 1)
+                {
+                    url_params = url_params + "&Control_Unit=" + cu_ids.get(0);
+                }
+                if(ov_ids.size() == 1)
+                {
+                    url_params = url_params + "&Overlay=" + ov_ids.get(0);
+                }
+                if(idle_customers.size() == 1)
+                {
+                    url_params = url_params + "&Customer=" + idle_customers.get(0);
+                }
+            }
+            
+            openUrl("#Form:Deployments?" + url_params, "popup window", "height=720px,width=820px");
+        }
     }
     catch (e)
     {
         err_log = thisapp.format_error_log("open_deploy_devices", "scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge", "All_Devices -> Deploy Devices", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + total_count);
-        alert err_log;
+        info err_log;
     }
 }

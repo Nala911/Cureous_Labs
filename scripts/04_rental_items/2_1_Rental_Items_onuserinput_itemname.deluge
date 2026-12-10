@@ -1,0 +1,93 @@
+// ==============================================================================
+// Module Name  : Rental Items (Form Link Name: Rental_Items)
+// Script Type  : Field Workflow (On User Input)
+// Trigger Hook : Field Actions -> Item_Name -> On User Input
+// File Path    : scripts/04_rental_items/2_1_Rental_Items_onuserinput_itemname.deluge
+// Fields Used  : [Item_Name, Rental_Item_ID, Billing_Mode, Rate, HSN_SAC, Product_Model, Description]
+// Cross-Forms  : [Rental_Items, Product_Models, App_Settings]
+// Purpose      : Guards against duplicate Item_Name onboarding, queries Zoho
+//                Books via fetch_books_item_details (try-catch protected), and
+//                auto-populates Rental_Item_ID, Billing_Mode, Rate, HSN_SAC,
+//                optional Product_Model, and Description.
+// Optimization : Single indexed duplicate check + cached org_id Books item lookup.
+// ==============================================================================
+
+if(input.Item_Name != null && input.Item_Name.trim() != "")
+{
+    target_name = input.Item_Name.trim();
+    
+    existing_count = 0;
+    if(input.ID == null)
+    {
+        existing_count = Rental_Items[Item_Name == target_name].count();
+    }
+    else
+    {
+        curr_id = input.ID;
+        existing_count = Rental_Items[Item_Name == target_name && ID != curr_id].count();
+    }
+    
+    if(existing_count > 0)
+    {
+        alert "Rental Item Already Onboarded:\n\n'" + target_name + "' is already registered in Rental Items.\n\nPlease select an un-onboarded item from the list.";
+        input.Rental_Item_ID = null;
+        input.Billing_Mode = null;
+        input.Rate = null;
+        input.HSN_SAC = "";
+        input.Product_Model = null;
+        input.Description = "";
+    }
+    else
+    {
+        det = thisapp.fetch_books_item_details(target_name);
+        if(det.get("_error") != null && det.get("_error") != "")
+        {
+            alert det.get("_error").toString();
+            input.Rental_Item_ID = null;
+            input.Billing_Mode = null;
+            input.Rate = null;
+            input.HSN_SAC = "";
+            input.Product_Model = null;
+            input.Description = "";
+        }
+        else if(det.get("found") == "true")
+        {
+            input.Rental_Item_ID = det.get("item_id").toString();
+            b_mode = det.get("billing_mode").toString();
+            if(b_mode != "")
+            {
+                input.Billing_Mode = b_mode;
+            }
+            if(det.get("rate") != null)
+            {
+                input.Rate = det.get("rate").toDecimal();
+            }
+            input.HSN_SAC = det.get("hsn_sac").toString();
+            input.Description = det.get("description").toString();
+            
+            pm_str = det.get("product_model_id").toString();
+            if(pm_str != "")
+            {
+                input.Product_Model = pm_str.toLong();
+            }
+            else
+            {
+                input.Product_Model = null;
+            }
+        }
+        else
+        {
+            alert "Zoho Books Item Not Found:\n\nUnable to retrieve details for '" + target_name + "' from Zoho Books.";
+            input.Rental_Item_ID = null;
+        }
+    }
+}
+else
+{
+    input.Rental_Item_ID = null;
+    input.Billing_Mode = null;
+    input.Rate = null;
+    input.HSN_SAC = "";
+    input.Product_Model = null;
+    input.Description = "";
+}

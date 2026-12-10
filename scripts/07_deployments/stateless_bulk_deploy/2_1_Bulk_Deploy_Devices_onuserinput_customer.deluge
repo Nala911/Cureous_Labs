@@ -1,0 +1,16 @@
+// ==============================================================================
+// Module Name  : Bulk Deploy Devices (Form Link Name: Bulk_Deploy_Devices)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Customer -> On User Input
+// File Path    : scripts/07_deployments/stateless_bulk_deploy/2_1_Bulk_Deploy_Devices_onuserinput_customer.deluge
+// Fields Used  : [Customer, Deployment_Rows, Deployment_State, Billing_Mode,
+//                 Deployment_Start_Date, Next_Billing_From, Next_Billing_To,
+//                 Validation_Preview]
+// Cross-Forms  : [Customers, Devices, Deployments, Product_Models]
+// Purpose      : Refreshes Validation_Preview whenever Customer changes so
+//                idle custody conflicts and site idle-device hints update live.
+// Optimization : Preserves existing Deployment_Rows; runs validator directly.
+// ==============================================================================
+
+val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "");
+input.Validation_Preview = val_res.get("preview_text");

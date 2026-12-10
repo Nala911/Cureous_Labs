@@ -1,0 +1,44 @@
+// ==============================================================================
+// Module Name  : Swap Devices (Shared Choice Builder Function)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Swap_Devices (On Load & Deployment On User Input)
+// File Path    : scripts/functions/get_swap_device_choices.deluge
+// Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
+// Cross-Forms  : [Devices, Swap_Devices]
+// Purpose      : Returns filtered Device IDs for Swap_Devices CU/OV lookups:
+//                [current unit (if any)] + [Available in Stock] + [Idle with
+//                Customer at customer_id] inside try-catch protection.
+// Optimization : Single DB query excluding Rentally Active / Active in Demo at
+//                database layer; eliminates 4-query duplication across scripts.
+// ==============================================================================
+
+list get_swap_device_choices(int customer_id, int current_dev_id, string device_type)
+{
+    choices = list();
+    try
+    {
+        if(current_dev_id != null)
+        {
+            choices.add(current_dev_id);
+        }
+        
+        if(device_type != null && device_type != "")
+        {
+            for each dev in Devices[Device_Type == device_type && Device_Stage == "6 - Ready Condition" && Device_State != "Rentally Active" && Device_State != "Active in Demo"]
+            {
+                is_stock = (dev.Device_State == "Available in Stock");
+                is_cust_idle = (customer_id != null && dev.Device_State == "Idle with Customer" && dev.Current_Customer == customer_id);
+                if((is_stock || is_cust_idle) && !choices.contains(dev.ID))
+                {
+                    choices.add(dev.ID);
+                }
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "customer_id=" + customer_id + " | current_dev_id=" + current_dev_id + " | device_type=" + device_type;
+        info thisapp.format_error_log("get_swap_device_choices", "scripts/functions/get_swap_device_choices.deluge", "Swap_Devices -> Device Choice Filter", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return choices;
+}

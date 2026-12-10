@@ -4,15 +4,15 @@
 // Trigger Hook : Called by Bulk_Create_Devices (On Load, Serial_Numbers On User Input)
 //                and handle_bulk_create_devices fallback
 // File Path    : scripts/functions/generate_bulk_device_rows.deluge
-// Fields Used  : [Lot_ID, Office_Name]
+// Fields Used  : [Lot_ID, Office_Name, Product_Model_Name, Serial_Prefix]
 // Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
 // Purpose      : Parses pasted serial numbers (newlines, spaces, commas, tabs,
-//                semicolons), auto-fills editable Device_Rows with derived
-//                Product_Model, latest Lot, Stage 0, and default 'Bangalore Office',
-//                and delegates live validation + readable Reference_Guide
-//                formatting to validate_bulk_device_rows.
-// Optimization : Single queries for default Lot & Office; delegates batch validation
-//                to validate_bulk_device_rows.
+//                semicolons), resolves Product_Model via O(1) Serial_Prefix map,
+//                auto-fills editable Device_Rows with latest Lot, Stage 0, and
+//                default 'Bangalore Office', validates once via
+//                validate_bulk_device_rows, and forwards validation payload.
+// Optimization : Inline O(1) prefix matching avoids loop function calls (respects
+//                75-call limit); forwards val_res so Submit never re-validates.
 // ==============================================================================
 
 map generate_bulk_device_rows(string raw_serials)
@@ -21,6 +21,10 @@ map generate_bulk_device_rows(string raw_serials)
     header_line = "Serial_Number | Product_Model | Lot | Device_Stage | Current_Office";
     result.put("device_rows_text", header_line);
     result.put("reference_text", "");
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("error_alert", "");
+    result.put("resolved_csv", "");
     try
     {
         default_lot = "";
@@ -33,6 +37,23 @@ map generate_bulk_device_rows(string raw_serials)
         for each def_off in Offices[Office_Name == "Bangalore Office"] range from 1 to 1
         {
             default_office = def_off.Office_Name;
+        }
+        
+        prefix_map = map();
+        for each pm in Product_Models[ID != null]
+        {
+            if(pm.Serial_Prefix != null && pm.Serial_Prefix.trim() != "")
+            {
+                pfx_tokens = pm.Serial_Prefix.trim().toUpperCase().toList(",");
+                for each raw_pfx in pfx_tokens
+                {
+                    clean_pfx = raw_pfx.trim();
+                    if(clean_pfx != "")
+                    {
+                        prefix_map.put(clean_pfx, pm.Product_Model_Name);
+                    }
+                }
+            }
         }
         
         rows_out = header_line;
@@ -67,13 +88,40 @@ map generate_bulk_device_rows(string raw_serials)
                     else
                     {
                         seen_tokens.add(tok);
-                        p_res = thisapp.parse_device_serial(tok);
-                        if(p_res.get("_error") != null && p_res.get("_error") != "")
+                        m_name = "";
+                        tok_len = tok.length();
+                        if(tok_len >= 6 && prefix_map.containKey(tok.subString(0, 6)))
                         {
-                            result.put("_error", p_res.get("_error"));
-                            return result;
+                            m_name = prefix_map.get(tok.subString(0, 6)).toString();
                         }
-                        m_name = p_res.get("model_name").toString();
+                        else if(tok_len >= 5 && prefix_map.containKey(tok.subString(0, 5)))
+                        {
+                            m_name = prefix_map.get(tok.subString(0, 5)).toString();
+                        }
+                        else if(tok_len >= 4 && prefix_map.containKey(tok.subString(0, 4)))
+                        {
+                            m_name = prefix_map.get(tok.subString(0, 4)).toString();
+                        }
+                        else if(tok_len >= 3 && prefix_map.containKey(tok.subString(0, 3)))
+                        {
+                            m_name = prefix_map.get(tok.subString(0, 3)).toString();
+                        }
+                        else if(tok_len >= 2 && prefix_map.containKey(tok.subString(0, 2)))
+                        {
+                            m_name = prefix_map.get(tok.subString(0, 2)).toString();
+                        }
+                        else if(tok.startsWith("ALT8"))
+                        {
+                            m_name = "Altern8";
+                        }
+                        else if(tok.startsWith("ALT"))
+                        {
+                            m_name = "Altern4";
+                        }
+                        else if(tok.startsWith("ET"))
+                        {
+                            m_name = "Eturnal One";
+                        }
                         rows_out = rows_out + "\n" + tok + " | " + m_name + " | " + default_lot + " | 0 - Mfg Not Yet Started | " + default_office;
                     }
                 }
@@ -103,6 +151,10 @@ map generate_bulk_device_rows(string raw_serials)
         
         result.put("device_rows_text", rows_out);
         result.put("reference_text", val_res.get("reference_text").toString());
+        result.put("is_valid", val_res.get("is_valid").toString());
+        result.put("has_data_rows", val_res.get("has_data_rows").toString());
+        result.put("error_alert", val_res.get("error_alert").toString());
+        result.put("resolved_csv", val_res.get("resolved_csv").toString());
     }
     catch (e)
     {

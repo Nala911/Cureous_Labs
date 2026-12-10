@@ -1,0 +1,148 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Live Selection & Totals Preview)
+// Script Type  : Standalone Deluge Function (Namespace: Default)
+// Trigger Hook : Called by Mark_Deployments_Billed (On Load & On User Input)
+// File Path    : scripts/functions/get_mark_billed_preview.deluge
+// Fields Used  : [Billing_Mode, Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Next_Billing_Period]
+// Cross-Forms  : [Deployments, Rental_Items]
+// Purpose      : Summarizes selected deployments (Fixed Monthly vs Pay Per Use,
+//                totals, missing Rental_Item warnings) and determines smart
+//                default Billing_Action ("Create Draft Invoice in Zoho Books" vs
+//                "Mark Billed Only (Manual / Pay Per Use)").
+// Optimization : Single batch query [ID in deployment_ids] + optional Rental_Items batch.
+// ==============================================================================
+
+map get_mark_billed_preview(list deployment_ids, string requested_action)
+{
+    result = map();
+    result.put("recommended_action", "Create Draft Invoice in Zoho Books");
+    result.put("allow_books_draft", "false");
+    result.put("summary_text", "Select one or more deployments above to preview billing totals and invoice details.");
+    result.put("_error", "");
+    try
+    {
+        if(deployment_ids == null || deployment_ids.isEmpty())
+        {
+            return result;
+        }
+        
+        sel_deps = Deployments[ID in deployment_ids];
+        if(sel_deps.count() == 0)
+        {
+            return result;
+        }
+        
+        ri_ids = list();
+        fixed_count = 0;
+        ppu_count = 0;
+        missing_ri_count = 0;
+        missing_rate_count = 0;
+        total_base = 0.0;
+        total_gst = 0.0;
+        total_inv = 0.0;
+        lines_txt = "";
+        
+        for each dep in sel_deps
+        {
+            if(dep.Rental_Item != null && !ri_ids.contains(dep.Rental_Item))
+            {
+                ri_ids.add(dep.Rental_Item);
+            }
+        }
+        
+        ri_name_map = map();
+        if(ri_ids.size() > 0)
+        {
+            for each ri in Rental_Items[ID in ri_ids]
+            {
+                ri_name_map.put(ri.ID, ri.Item_Name);
+            }
+        }
+        
+        for each dep in sel_deps
+        {
+            p_lbl = ifnull(dep.Next_Billing_Period, "");
+            if(dep.Billing_Mode == "Fixed Monthly")
+            {
+                fixed_count = fixed_count + 1;
+                if(dep.Rental_Item == null)
+                {
+                    missing_ri_count = missing_ri_count + 1;
+                }
+                if(dep.Rental_Rate == null || dep.Rental_Rate <= 0)
+                {
+                    missing_rate_count = missing_rate_count + 1;
+                }
+                else
+                {
+                    b_amt = dep.Rental_Rate;
+                    g_amt = ifnull(dep.GST_Amount, (b_amt * 0.05).round(2));
+                    i_amt = ifnull(dep.Invoice_Amount, b_amt + g_amt);
+                    total_base = total_base + b_amt;
+                    total_gst = total_gst + g_amt;
+                    total_inv = total_inv + i_amt;
+                }
+                ri_lbl = "(No Rental Item)";
+                if(dep.Rental_Item != null && ri_name_map.containKey(dep.Rental_Item))
+                {
+                    ri_lbl = ri_name_map.get(dep.Rental_Item).toString();
+                }
+                lines_txt = lines_txt + "\n  - " + dep.Deployment_Summary + " | " + ri_lbl + " | " + p_lbl + " | Rs. " + ifnull(dep.Rental_Rate, 0).round(2);
+            }
+            else
+            {
+                ppu_count = ppu_count + 1;
+                lines_txt = lines_txt + "\n  - " + dep.Deployment_Summary + " | Pay Per Use | " + p_lbl;
+            }
+        }
+        
+        can_draft = (fixed_count > 0 && ppu_count == 0);
+        if(can_draft)
+        {
+            result.put("allow_books_draft", "true");
+            if(requested_action == "Mark Billed Only (Manual / Pay Per Use)")
+            {
+                result.put("recommended_action", "Mark Billed Only (Manual / Pay Per Use)");
+            }
+            else
+            {
+                result.put("recommended_action", "Create Draft Invoice in Zoho Books");
+            }
+        }
+        else
+        {
+            result.put("allow_books_draft", "false");
+            result.put("recommended_action", "Mark Billed Only (Manual / Pay Per Use)");
+        }
+        
+        hdr = "Selected: " + sel_deps.count() + " deployment(s) (" + fixed_count + " Fixed Monthly, " + ppu_count + " Pay Per Use)";
+        if(fixed_count > 0)
+        {
+            hdr = hdr + "\nFixed Monthly Subtotal: Rs. " + total_base.round(2) + " | 5% GST: Rs. " + total_gst.round(2) + " | Invoice Total: Rs. " + total_inv.round(2);
+        }
+        if(ppu_count > 0 && fixed_count > 0)
+        {
+            hdr = hdr + "\n[!] Mixed selection includes Pay Per Use: auto-switched to 'Mark Billed Only'. Filter to Fixed Monthly to generate Books Draft Invoices.";
+        }
+        else if(ppu_count > 0)
+        {
+            hdr = hdr + "\n[i] Pay Per Use uses 'Mark Billed Only' (record external Books Invoice # below if needed).";
+        }
+        else if(missing_ri_count > 0 || missing_rate_count > 0)
+        {
+            hdr = hdr + "\n[!] Action Required for Books Draft: " + missing_ri_count + " missing Rental Item, " + missing_rate_count + " missing Rental Rate.";
+        }
+        else if(can_draft)
+        {
+            hdr = hdr + "\n[Ready] 1 consolidated Zoho Books Draft Invoice (with all line items & periods) will be created per customer.";
+        }
+        
+        result.put("summary_text", hdr + lines_txt);
+    }
+    catch (e)
+    {
+        ctx = "Deployments=" + deployment_ids;
+        result.put("_error", thisapp.format_error_log("get_mark_billed_preview", "scripts/functions/get_mark_billed_preview.deluge", "Mark_Deployments_Billed -> Preview", "" + e.lineNo, "" + e.type, "" + e.message, ctx));
+    }
+    return result;
+}

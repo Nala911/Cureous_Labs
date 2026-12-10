@@ -1,0 +1,18 @@
+// ==============================================================================
+// Module Name  : Bulk Deploy Devices (Form Link Name: Bulk_Deploy_Devices)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Select_Control_Units -> On User Input
+// File Path    : scripts/07_deployments/stateless_bulk_deploy/2_6_Bulk_Deploy_Devices_onuserinput_select_control_units.deluge
+// Fields Used  : [Select_Control_Units, Select_Overlays, Deployment_Rows,
+//                 Customer, Deployment_State, Billing_Mode, Deployment_Start_Date,
+//                 Next_Billing_From, Next_Billing_To, Validation_Preview]
+// Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
+// Purpose      : Merges updated Control Unit selections into Deployment_Rows via
+//                model-first pairing while preserving custom edits/rates, and
+//                refreshes Validation_Preview.
+// Optimization : Delegates to generate_bulk_deployment_rows (sync_with_pickers=true).
+// ==============================================================================
+
+gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "", true);
+input.Deployment_Rows = gen_res.get("rows_text");
+input.Validation_Preview = gen_res.get("preview_text");

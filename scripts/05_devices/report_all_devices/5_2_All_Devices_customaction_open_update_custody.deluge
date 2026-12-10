@@ -3,12 +3,13 @@
 // Script Type  : Report Custom Action Function (Workflow Action Item)
 // Trigger Hook : Report Actions -> For Multiple Records -> Update Custody
 // File Path    : scripts/05_devices/report_all_devices/5_2_All_Devices_customaction_open_update_custody.deluge
-// Fields Used  : [ID, Device_State]
+// Fields Used  : [ID]
 // Cross-Forms  : [Update_Device_Custody]
-// Purpose      : Validates that none of the selected rows are actively deployed
-//                (Rentally Active / Active in Demo) and launches Update_Device_Custody
-//                in a popup modal with Select_Devices pre-filled.
-// Optimization : Reads directly from selected report collection. Zero extra query.
+// Purpose      : Collects selected device IDs and launches Update_Device_Custody
+//                in a popup modal with Select_Devices & Return_Report=All_Devices.
+//                Active-device exclusion alerts execute inside On Load (no alert
+//                in Report Custom Action per Zoho Creator compiler rules).
+// Optimization : Reads directly from selected report collection. Zero DB queries.
 // ==============================================================================
 
 void open_update_custody(Devices selected_devices)
@@ -16,39 +17,25 @@ void open_update_custody(Devices selected_devices)
     sel_count = 0;
     try
     {
-        // 1. Validate no actively deployed devices are selected
         id_list = list();
-        blocked_count = 0;
         for each dev in selected_devices
         {
             sel_count = sel_count + 1;
-            if(dev.Device_State == "Rentally Active" || dev.Device_State == "Active in Demo")
-            {
-                blocked_count = blocked_count + 1;
-            }
-            else
-            {
-                id_list.add(dev.ID);
-            }
+            id_list.add(dev.ID);
         }
         
-        // 2. Block if any active deployment device is included, otherwise open modal
         if(id_list.size() == 0)
         {
-            alert "Please select at least one device to transfer custody.";
-        }
-        else if(blocked_count > 0)
-        {
-            alert "Update Custody Blocked:\n\n" + blocked_count + " selected device(s) are currently Rentally Active or Active in Demo. Please use Close Deployments or Swap Devices to manage deployed equipment custody.";
+            openUrl("#Form:Update_Device_Custody?Return_Report=All_Devices", "popup window", "height=600px,width=700px");
         }
         else
         {
-            openUrl("#Form:Update_Device_Custody?Select_Devices=" + id_list, "popup window", "height=600px,width=700px");
+            openUrl("#Form:Update_Device_Custody?Select_Devices=" + id_list + "&Return_Report=All_Devices", "popup window", "height=600px,width=700px");
         }
     }
     catch (e)
     {
         err_log = thisapp.format_error_log("open_update_custody", "scripts/05_devices/report_all_devices/5_2_All_Devices_customaction_open_update_custody.deluge", "All_Devices -> Update Custody", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
-        alert err_log;
+        info err_log;
     }
 }

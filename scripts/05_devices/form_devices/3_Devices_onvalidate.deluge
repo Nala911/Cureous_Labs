@@ -3,7 +3,7 @@
 // Script Type  : Form Workflow (On Validate)
 // Trigger Hook : Created or Edited -> Form Actions -> On Validate
 // File Path    : scripts/05_devices/form_devices/3_Devices_onvalidate.deluge
-// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State]
+// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Mfg_Date]
 // Cross-Forms  : [Devices, Lots, Product_Models]
 // Purpose      : Comprehensive validation and data integrity engine for device intake:
 //                1. Validates mandatory Serial Number.
@@ -117,6 +117,12 @@ else
         alert "Stage Mismatch Error:\n\nCannot assign a Control Unit-specific stage (" + stg + ") to Overlay '" + input.Serial_Number + "'.";
         cancel submit;
     }
+}
+
+// Stamp Mfg_Date once when device first reaches '6 - Ready Condition'
+if(input.Device_Stage == "6 - Ready Condition" && input.Mfg_Date == null)
+{
+    input.Mfg_Date = zoho.currentdate;
 }
 
 // Safety Fallback for Initial Device State

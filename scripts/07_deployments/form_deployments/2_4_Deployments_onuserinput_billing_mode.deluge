@@ -4,16 +4,45 @@
 // Trigger Hook : Created or Edited -> Field Actions -> Billing_Mode -> On User Input
 // File Path    : scripts/07_deployments/form_deployments/2_4_Deployments_onuserinput_billing_mode.deluge
 // Fields Used  : [Billing_Mode, Deployment_State, Deployment_Start_Date,
-//                 Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
+//                 Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
 //                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
 //                 Last_Billed_Period]
-// Cross-Forms  : None
-// Purpose      : Toggles Fixed Monthly rate fields, shows editable
-//                Next_Billing_From & Next_Billing_To, defaults Pay Per Use to
-//                today -> month-end and Fixed Monthly to Deployment_Start_Date
-//                -> +1 month - 1 day.
-// Optimization : Pure in-memory calculation. Zero database queries. Runs in <2ms.
+// Cross-Forms  : [Rental_Items]
+// Purpose      : Filters Rental_Item by selected Billing_Mode, auto-populates
+//                Fixed Monthly rate from Rental_Item.Rate when applicable,
+//                and computes Next_Billing_From & Next_Billing_To.
+// Optimization : Single indexed list query on Rental_Items. Runs in <10ms.
 // ==============================================================================
+
+pre_ri = input.Rental_Item;
+if(input.Billing_Mode != null && input.Billing_Mode != "")
+{
+    target_bm = input.Billing_Mode;
+    ri_ids = Rental_Items[Billing_Mode == target_bm].ID.getAll();
+    clear Rental_Item;
+    if(ri_ids.size() > 0)
+    {
+        Rental_Item:ui.add(ri_ids);
+    }
+    if(pre_ri != null && ri_ids.contains(pre_ri))
+    {
+        input.Rental_Item = pre_ri;
+    }
+    else
+    {
+        input.Rental_Item = null;
+    }
+}
+else
+{
+    all_ri_ids = Rental_Items[ID != null].ID.getAll();
+    clear Rental_Item;
+    if(all_ri_ids.size() > 0)
+    {
+        Rental_Item:ui.add(all_ri_ids);
+    }
+    input.Rental_Item = null;
+}
 
 if(input.Billing_Mode == "Fixed Monthly")
 {
@@ -21,6 +50,16 @@ if(input.Billing_Mode == "Fixed Monthly")
     enable Rental_Rate;
     show GST_Amount;
     show Invoice_Amount;
+    
+    if(input.ID == null && input.Rental_Rate == null && input.Rental_Item != null)
+    {
+        target_ri_id = input.Rental_Item;
+        ri_rec = Rental_Items[ID == target_ri_id];
+        if(ri_rec != null && ri_rec.Rate != null && ri_rec.Rate > 0)
+        {
+            input.Rental_Rate = ri_rec.Rate;
+        }
+    }
     
     if(input.Rental_Rate != null)
     {

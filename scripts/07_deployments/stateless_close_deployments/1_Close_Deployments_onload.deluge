@@ -3,34 +3,29 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_close_deployments/1_Close_Deployments_onload.deluge
-// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition]
+// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition, Return_Report]
 // Cross-Forms  : [Deployments, Offices]
-// Purpose      : Dynamically filters Deployments lookup via Deluge to active
-//                records (Deployment_State != "Closed") while preserving valid
-//                URL pre-fills, defaults End_Date and Device_Condition, and hides
-//                Return_Office unless Collected? is checked.
-// Optimization : Single indexed list query on Deployments. Runs in <10ms.
+// Purpose      : Hides Return_Report helper, validates URL pre-filled
+//                Deployments IDs (excluding Closed) so native Lookup Filter
+//                handles full search without .getAll() limits, defaults End_Date
+//                and Device_Condition, and toggles Return_Office by Collected?.
+// Optimization : Zero full-table query on load; queries Deployments[ID in pre_selected]
+//                only when pre-filled via Report Custom Action.
 // ==============================================================================
 
-// 1. Filter Deployments multi-select lookup via Deluge to active records only
+hide Return_Report;
+
+// 1. Validate URL pre-filled IDs without full-table .getAll()
 pre_selected = input.Deployments;
-active_dep_ids = Deployments[Deployment_State != "Closed"].ID.getAll();
-
-clear Deployments;
-if(active_dep_ids.size() > 0)
-{
-    Deployments:ui.add(active_dep_ids);
-}
-
 if(pre_selected != null && !pre_selected.isEmpty())
 {
     kept_ids = list();
     closed_skipped = 0;
-    for each dep_id in pre_selected
+    for each dep in Deployments[ID in pre_selected]
     {
-        if(active_dep_ids.contains(dep_id))
+        if(dep.Deployment_State != "Closed")
         {
-            kept_ids.add(dep_id);
+            kept_ids.add(dep.ID);
         }
         else
         {

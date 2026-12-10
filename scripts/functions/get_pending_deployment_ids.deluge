@@ -3,13 +3,15 @@
 // Script Type  : Standalone Deluge Function (Namespace: Default)
 // Trigger Hook : Called by Mark_Deployments_Billed On Load & On User Input
 // File Path    : scripts/functions/get_pending_deployment_ids.deluge
-// Fields Used  : [ID, Customer, Billing_Mode, Next_Billing_From]
+// Fields Used  : [ID, Customer, Deployment_State, Billing_Mode, Next_Billing_From]
 // Cross-Forms  : [Deployments]
-// Purpose      : Returns typed list of Deployment IDs with a pending billing
-//                period (Next_Billing_From != null) filtered by optional
-//                Customer, Billing_Mode_Filter, and Show_Due_Only flag,
-//                sorted by Next_Billing_From ascending.
-// Optimization : Single indexed query on Deployments. Returns native list.
+// Purpose      : Returns typed list of pending Deployment IDs (active Rental plus
+//                unsettled Idle/Closed deployments where Next_Billing_From != null
+//                && Deployment_State != "Demo") filtered at DB query level by
+//                Customer, Billing_Mode, and Show_Due_Only, sorted by
+//                Next_Billing_From ascending.
+// Optimization : Pushes all active filters into DB criteria brackets (zero
+//                full-table iteration in Deluge memory).
 // ==============================================================================
 
 list get_pending_deployment_ids(int customer_id, string mode_filter, bool due_only)
@@ -18,14 +20,70 @@ list get_pending_deployment_ids(int customer_id, string mode_filter, bool due_on
     try
     {
         today_dt = zoho.currentdate;
-        for each dep in Deployments[Next_Billing_From != null] sort by Next_Billing_From asc
+        has_cust = (customer_id != null);
+        has_mode = (mode_filter != null && mode_filter != "" && mode_filter != "All");
+        is_due = (due_only == true);
+        
+        if(has_cust)
         {
-            cust_ok = (customer_id == null || dep.Customer == customer_id);
-            mode_ok = (mode_filter == null || mode_filter == "" || mode_filter == "All" || dep.Billing_Mode == mode_filter);
-            due_ok = (due_only != true || (dep.Next_Billing_From != null && dep.Next_Billing_From <= today_dt));
-            if(cust_ok && mode_ok && due_ok)
+            if(has_mode && is_due)
             {
-                eligible_ids.add(dep.ID);
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == customer_id && Billing_Mode == mode_filter && Next_Billing_From <= today_dt] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+            else if(has_mode)
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == customer_id && Billing_Mode == mode_filter] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+            else if(is_due)
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == customer_id && Next_Billing_From <= today_dt] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+            else
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == customer_id] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+        }
+        else
+        {
+            if(has_mode && is_due)
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Billing_Mode == mode_filter && Next_Billing_From <= today_dt] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+            else if(has_mode)
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Billing_Mode == mode_filter] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+            else if(is_due)
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Next_Billing_From <= today_dt] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
+            }
+            else
+            {
+                for each dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo"] sort by Next_Billing_From asc
+                {
+                    eligible_ids.add(dep.ID);
+                }
             }
         }
     }

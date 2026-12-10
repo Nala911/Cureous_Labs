@@ -4,11 +4,12 @@
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_swap_devices/5_1_Swap_Devices_onclick_submit.deluge
 // Fields Used  : [Deployment, Control_Unit, Overlay, Swap_Date, Collected,
-//                 Return_Office, Device_Condition]
+//                 Return_Office, Device_Condition, Return_Report]
 // Cross-Forms  : [Deployments, Devices, Customers]
 // Purpose      : Thin UI wrapper calling handle_swap_devices with try-catch
-//                error protection. Alerts only on error; redirects silently
-//                to All_Deployments on success.
+//                error protection. Alerts only on error; closes popup &
+//                refreshes parent report when opened from All_Deployments, or
+//                redirects cleanly when opened standalone.
 // Optimization : Delegates batch processing to standalone function.
 // ==============================================================================
 
@@ -17,6 +18,11 @@ err = thisapp.handle_swap_devices(input.Deployment, input.Control_Unit, input.Ov
 if(err != "")
 {
     alert err;
+}
+else if(input.Return_Report != null && input.Return_Report != "")
+{
+    openUrl("#Script:page.parent.refresh", "parent window");
+    openUrl("#Script:page.close", "same window");
 }
 else
 {
