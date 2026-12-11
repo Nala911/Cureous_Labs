@@ -73,5 +73,7 @@ No manual typing of IDs, customer types, or addresses. All customer asset summar
 | Action Button Label | Report & Placement | Condition | Launcher Function & Namespace | Target Stateless Form | Script Folder |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Bulk Deploy** | `All_Customers` -> Single Record | Always | `open_bulk_deploy_for_customer(Customers selected_customer)` *(Namespace: `customers_actions`)* | `Bulk_Deploy_Devices` | `scripts/07_deployments/stateless_bulk_deploy/` |
+| **Bill Customer** | `All_Customers` -> Single Record | Always | `open_customer_billing(Customers selected_customer)` *(Namespace: `customers_actions`)* | `Mark_Deployments_Billed` | `scripts/07_deployments/stateless_mark_billed/` |
 
-- **Action Function**: `scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge` — Launches `Bulk_Deploy_Devices` in a pre-filled popup modal with `?Customer=<ID>&Return_Report=All_Customers`.
+- **Action Function 1 (`Bulk Deploy`)**: `scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge` — Launches `Bulk_Deploy_Devices` in a pre-filled popup modal with `?Customer=<ID>&Return_Report=All_Customers`.
+- **Action Function 2 (`Bill Customer`)**: `scripts/02_customers/report_all_customers/5_2_All_Customers_customaction_open_customer_billing.deluge` — Launches `Mark_Deployments_Billed` in a wide popup modal with `?Customer=<ID>&Return_Report=All_Customers`.

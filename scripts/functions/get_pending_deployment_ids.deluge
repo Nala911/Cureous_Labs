@@ -1,21 +1,20 @@
-// ==============================================================================
-// Module Name  : Mark Deployments Billed (Deployment Filter Helper)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Mark_Deployments_Billed On Load & On User Input
-// File Path    : scripts/functions/get_pending_deployment_ids.deluge
-// Fields Used  : [ID, Customer, Deployment_State, Billing_Mode, Next_Billing_From]
-// Cross-Forms  : [Deployments]
-// Purpose      : Returns typed list of pending Deployment IDs (active Rental plus
-//                unsettled Idle/Closed deployments where Next_Billing_From != null
-//                && Deployment_State != "Demo") filtered at DB query level by
-//                Customer, Billing_Mode, and Show_Due_Only, sorted by
-//                Next_Billing_From ascending.
-// Optimization : Pushes all active filters into DB criteria brackets (zero
-//                full-table iteration in Deluge memory).
-// ==============================================================================
-
 list get_pending_deployment_ids(int customer_id, string mode_filter, bool due_only)
 {
+    // ==============================================================================
+    // Module Name  : Mark Deployments Billed (Deployment Filter Helper)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Mark_Deployments_Billed On Load & On User Input
+    // File Path    : scripts/functions/get_pending_deployment_ids.deluge
+    // Fields Used  : [ID, Customer, Deployment_State, Billing_Mode, Next_Billing_From]
+    // Cross-Forms  : [Deployments]
+    // Purpose      : Returns typed list of pending Deployment IDs (active Rental plus
+    //                unsettled Idle/Closed deployments where Next_Billing_From != null
+    //                && Deployment_State != "Demo") filtered at DB query level by
+    //                Customer, Billing_Mode, and Show_Due_Only, sorted by
+    //                Next_Billing_From ascending.
+    // Optimization : Pushes all active filters into DB criteria brackets (zero
+    //                full-table iteration in Deluge memory).
+    // ==============================================================================
     eligible_ids = list();
     try
     {

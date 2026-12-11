@@ -1,21 +1,20 @@
-// ==============================================================================
-// Module Name  : Bulk Create Devices (Action Handler Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Bulk_Create_Devices -> Submit -> On Click
-// File Path    : scripts/functions/handle_bulk_create_devices.deluge
-// Fields Used  : [Device_Rows, Serial_Numbers]
-// Cross-Forms  : [Devices, Lots, Product_Models, Offices]
-// Purpose      : Delegates complete row-by-row validation to
-//                validate_bulk_device_rows (with automatic fallback generation
-//                from Serial_Numbers if Device_Rows has no data rows yet).
-//                Inserts all validated Devices records after 100% pass inside
-//                try-catch error protection.
-// Optimization : Avoids double-validation on fallback (single pass); stays
-//                well under Zoho Creator's 5,000-statement & 75-call limits.
-// ==============================================================================
-
 string handle_bulk_create_devices(string device_rows_text, string raw_serials)
 {
+    // ==============================================================================
+    // Module Name  : Bulk Create Devices (Action Handler Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Bulk_Create_Devices -> Submit -> On Click
+    // File Path    : scripts/functions/handle_bulk_create_devices.deluge
+    // Fields Used  : [Device_Rows, Serial_Numbers]
+    // Cross-Forms  : [Devices, Lots, Product_Models, Offices]
+    // Purpose      : Delegates complete row-by-row validation to
+    //                validate_bulk_device_rows (with automatic fallback generation
+    //                from Serial_Numbers if Device_Rows has no data rows yet).
+    //                Inserts all validated Devices records after 100% pass inside
+    //                try-catch error protection.
+    // Optimization : Avoids double-validation on fallback (single pass); stays
+    //                well under Zoho Creator's 5,000-statement & 75-call limits.
+    // ==============================================================================
     err_msg = "";
     try
     {

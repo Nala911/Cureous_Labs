@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Rental Items (Books Item Detail Fetcher)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Rental_Items -> Item_Name -> On User Input
-// File Path    : scripts/functions/fetch_books_item_details.deluge
-// Fields Used  : [Rental_Item_ID, Billing_Mode, Rate, HSN_SAC, Product_Model, Description]
-// Cross-Forms  : [Rental_Items, Product_Models, App_Settings] (Integrates with Zoho Books API)
-// Purpose      : Looks up an exact Books item by name using cached org_id,
-//                retrieves full item metadata (item_id, rate, hsn_or_sac,
-//                description), auto-derives Billing_Mode ("Daily" -> Pay Per Use,
-//                "Monthly" -> Fixed Monthly), and matches optional Product_Model.
-// Optimization : Cached BOOKS_ORG_ID + targeted search_text query.
-// ==============================================================================
-
 map fetch_books_item_details(string target_name)
 {
+    // ==============================================================================
+    // Module Name  : Rental Items (Books Item Detail Fetcher)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Rental_Items -> Item_Name -> On User Input
+    // File Path    : scripts/functions/fetch_books_item_details.deluge
+    // Fields Used  : [Rental_Item_ID, Billing_Mode, Rate, HSN_SAC, Product_Model, Description]
+    // Cross-Forms  : [Rental_Items, Product_Models, App_Settings] (Integrates with Zoho Books API)
+    // Purpose      : Looks up an exact Books item by name using cached org_id,
+    //                retrieves full item metadata (item_id, rate, hsn_or_sac,
+    //                description), auto-derives Billing_Mode ("Daily" -> Pay Per Use,
+    //                "Monthly" -> Fixed Monthly), and matches optional Product_Model.
+    // Optimization : Cached BOOKS_ORG_ID + targeted search_text query.
+    // ==============================================================================
     result = map();
     result.put("found", "false");
     result.put("item_id", "");

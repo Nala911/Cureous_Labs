@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Deployments (Report Link Name: All_Deployments)
-// Script Type  : Report Custom Action Function (Namespace: deployments_actions)
-// Trigger Hook : Report Actions -> For Multiple Records -> Close Deployments
-// File Path    : scripts/07_deployments/report_all_deployments/5_1_All_Deployments_customaction_open_close_deployments.deluge
-// Fields Used  : [ID]
-// Cross-Forms  : [Close_Deployments]
-// Purpose      : Launches Close_Deployments in a popup modal with selected
-//                Deployments & Return_Report=All_Deployments. Closed-record
-//                exclusion alerts execute inside On Load (zero alert statements
-//                in Report Custom Action per Zoho Creator compiler rules).
-// Optimization : Reads directly from selected report collection. Zero DB queries.
-// ==============================================================================
-
 void open_close_deployments(Deployments selected_deployments)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Report Link Name: All_Deployments)
+    // Script Type  : Report Custom Action Function (Namespace: deployments_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Close Deployments
+    // File Path    : scripts/07_deployments/report_all_deployments/5_1_All_Deployments_customaction_open_close_deployments.deluge
+    // Fields Used  : [ID]
+    // Cross-Forms  : [Close_Deployments]
+    // Purpose      : Launches Close_Deployments in a popup modal with selected
+    //                Deployments & Return_Report=All_Deployments. Closed-record
+    //                exclusion alerts execute inside On Load (zero alert statements
+    //                in Report Custom Action per Zoho Creator compiler rules).
+    // Optimization : Reads directly from selected report collection. Zero DB queries.
+    // ==============================================================================
     sel_count = 0;
     try
     {

@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Close Deployments (Action Handler Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Close_Deployments -> Submit -> On Click
-// File Path    : scripts/functions/handle_close_deployments.deluge
-// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition]
-// Cross-Forms  : [Deployments, Devices]
-// Purpose      : Validates closure inputs and dates, caps/preserves final billing
-//                periods, batch-closes Deployments, and batch-updates linked
-//                Devices inside try-catch.
-// Optimization : Two batch queries ([ID in dep_ids] and [ID in dev_ids]).
-// ==============================================================================
-
 string handle_close_deployments(list deployment_ids, date end_date, bool is_collected, int return_office, string device_condition)
 {
+    // ==============================================================================
+    // Module Name  : Close Deployments (Action Handler Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Close_Deployments -> Submit -> On Click
+    // File Path    : scripts/functions/handle_close_deployments.deluge
+    // Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition]
+    // Cross-Forms  : [Deployments, Devices]
+    // Purpose      : Validates closure inputs and dates, caps/preserves final billing
+    //                periods, batch-closes Deployments, and batch-updates linked
+    //                Devices inside try-catch.
+    // Optimization : Two batch queries ([ID in dep_ids] and [ID in dev_ids]).
+    // ==============================================================================
     err_msg = "";
     try
     {

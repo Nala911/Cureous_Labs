@@ -1,24 +1,23 @@
-// ==============================================================================
-// Module Name  : Bulk Deploy Devices (Live Validator & Batch Rollup Builder)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by generate_bulk_deployment_rows, Bulk_Deploy_Devices
-//                workflows, and handle_bulk_deploy_devices
-// File Path    : scripts/functions/validate_bulk_deployment_rows.deluge
-// Fields Used  : [Serial_Number, Device_Type, Device_Stage, Device_State,
-//                 Current_Customer, Product_Model, Product_Model_Name,
-//                 Item_Name, Billing_Mode, Rate, Customer_Name, Deployment_Summary]
-// Cross-Forms  : [Devices, Product_Models, Rental_Items, Deployments, Customers]
-// Purpose      : Single source of truth for validating Deployment_Rows tabular
-//                text in Bulk_Deploy_Devices and formatting a live dashboard in
-//                Validation_Preview. Checks syntax, hardware type parity, readiness,
-//                intra-batch duplicates, active Deployments conflicts, customer
-//                custody, mixed-model pairings, and Fixed Monthly rates + 5% GST.
-// Optimization : Total 6 batched queries regardless of batch size (Product_Models,
-//                Rental_Items, Customers, Idle hint, batch Devices, batch Deployments).
-// ==============================================================================
-
 map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, string deployment_state, string billing_mode, date start_date, date next_from, date next_to, string launch_note)
 {
+    // ==============================================================================
+    // Module Name  : Bulk Deploy Devices (Live Validator & Batch Rollup Builder)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by generate_bulk_deployment_rows, Bulk_Deploy_Devices
+    //                workflows, and handle_bulk_deploy_devices
+    // File Path    : scripts/functions/validate_bulk_deployment_rows.deluge
+    // Fields Used  : [Serial_Number, Device_Type, Device_Stage, Device_State,
+    //                 Current_Customer, Product_Model, Product_Model_Name,
+    //                 Item_Name, Billing_Mode, Rate, Customer_Name, Deployment_Summary]
+    // Cross-Forms  : [Devices, Product_Models, Rental_Items, Deployments, Customers]
+    // Purpose      : Single source of truth for validating Deployment_Rows tabular
+    //                text in Bulk_Deploy_Devices and formatting a live dashboard in
+    //                Validation_Preview. Checks syntax, hardware type parity, readiness,
+    //                intra-batch duplicates, active Deployments conflicts, customer
+    //                custody, mixed-model pairings, and Fixed Monthly rates + 5% GST.
+    // Optimization : Total 6 batched queries regardless of batch size (Product_Models,
+    //                Rental_Items, Customers, Idle hint, batch Devices, batch Deployments).
+    // ==============================================================================
     result = map();
     result.put("is_valid", "false");
     result.put("has_data_rows", "false");
@@ -421,7 +420,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             // C. Mixed-Model Pair Notice (Non-blocking safety check)
             if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
             {
-                row_notes.add("Row " + r_no + ": Mixed models (" + cu_pm_name + " CU + " + ov_pm_name + " OV) — confirm pairing is intentional.");
+                row_notes.add("Row " + r_no + ": Mixed models (" + cu_pm_name + " CU + " + ov_pm_name + " OV) â€” confirm pairing is intentional.");
                 r_has_note = true;
             }
             

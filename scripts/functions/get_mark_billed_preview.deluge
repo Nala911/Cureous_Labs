@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Mark Deployments Billed (Live Selection & Totals Preview)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Mark_Deployments_Billed (On Load & On User Input)
-// File Path    : scripts/functions/get_mark_billed_preview.deluge
-// Fields Used  : [Billing_Mode, Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Next_Billing_Period]
-// Cross-Forms  : [Deployments, Rental_Items]
-// Purpose      : Summarizes selected deployments (Fixed Monthly vs Pay Per Use,
-//                totals, missing Rental_Item warnings) and determines smart
-//                default Billing_Action ("Create Draft Invoice in Zoho Books" vs
-//                "Mark Billed Only (Manual / Pay Per Use)").
-// Optimization : Single batch query [ID in deployment_ids] + optional Rental_Items batch.
-// ==============================================================================
-
 map get_mark_billed_preview(list deployment_ids, string requested_action)
 {
+    // ==============================================================================
+    // Module Name  : Mark Deployments Billed (Live Selection & Totals Preview)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Mark_Deployments_Billed (On Load & On User Input)
+    // File Path    : scripts/functions/get_mark_billed_preview.deluge
+    // Fields Used  : [Billing_Mode, Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Next_Billing_Period]
+    // Cross-Forms  : [Deployments, Rental_Items]
+    // Purpose      : Summarizes selected deployments (Fixed Monthly vs Pay Per Use,
+    //                totals, missing Rental_Item warnings) and determines smart
+    //                default Billing_Action ("Create Draft Invoice in Zoho Books" vs
+    //                "Mark Billed Only (Manual / Pay Per Use)").
+    // Optimization : Single batch query [ID in deployment_ids] + optional Rental_Items batch.
+    // ==============================================================================
     result = map();
     result.put("recommended_action", "Create Draft Invoice in Zoho Books");
     result.put("allow_books_draft", "false");

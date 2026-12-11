@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Customers / Integration Config (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by get_unonboarded_books_customers & fetch_books_customer_profile
-// File Path    : scripts/functions/get_books_org_id.deluge
-// Fields Used  : [Setting_Key, Setting_Value]
-// Cross-Forms  : [App_Settings]
-// Purpose      : Reads cached Zoho Books Organization ID from App_Settings
-//                (key: "BOOKS_ORG_ID"). If not cached yet, fetches it once from
-//                zoho.books.getOrganizations() and stores it automatically so
-//                subsequent Customers lookups skip the extra API call.
-// Optimization : Eliminates repeat getOrganizations() HTTP calls (1-time setup).
-// ==============================================================================
-
 map get_books_org_id()
 {
+    // ==============================================================================
+    // Module Name  : Customers / Integration Config (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by get_unonboarded_books_customers & fetch_books_customer_profile
+    // File Path    : scripts/functions/get_books_org_id.deluge
+    // Fields Used  : [Setting_Key, Setting_Value]
+    // Cross-Forms  : [App_Settings]
+    // Purpose      : Reads cached Zoho Books Organization ID from App_Settings
+    //                (key: "BOOKS_ORG_ID"). If not cached yet, fetches it once from
+    //                zoho.books.getOrganizations() and stores it automatically so
+    //                subsequent Customers lookups skip the extra API call.
+    // Optimization : Eliminates repeat getOrganizations() HTTP calls (1-time setup).
+    // ==============================================================================
     result = map();
     result.put("org_id", "");
     result.put("_error", "");
@@ -21,7 +20,7 @@ map get_books_org_id()
     {
         cfg_key = "BOOKS_ORG_ID";
         cfg_rec = App_Settings[Setting_Key == cfg_key];
-        if(cfg_rec != null && cfg_rec.Setting_Value != null && cfg_rec.Setting_Value.trim() != "")
+        if(cfg_rec.count() > 0 && cfg_rec.Setting_Value != null && cfg_rec.Setting_Value.trim() != "")
         {
             result.put("org_id", cfg_rec.Setting_Value.trim());
             return result;
@@ -36,7 +35,7 @@ map get_books_org_id()
                 org_id = org_list.get(0).get("organization_id").toString();
                 if(org_id != "")
                 {
-                    if(cfg_rec != null)
+                    if(cfg_rec.count() > 0)
                     {
                         cfg_rec.Setting_Value = org_id;
                     }

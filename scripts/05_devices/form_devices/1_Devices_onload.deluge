@@ -3,7 +3,7 @@
 // Script Type  : Form Workflow (On Load)
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/05_devices/form_devices/1_Devices_onload.deluge
-// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Mfg_Date, Current_Customer, Current_Office]
+// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Mfg_Date, Current_Customer, Current_Office, Bulk_Mode]
 // Cross-Forms  : [Lots, Product_Models, Offices]
 // Purpose      : In Add mode: Enables Serial_Number, Product_Model, Lot, and
 //                Current_Office; auto-selects the latest Lot record ID and
@@ -18,7 +18,10 @@
 
 if(input.ID == null)
 {
-    // 1. ADD Mode: Serial Number, Product Model, Lot & Current Office are interactive
+    // 1. ADD Mode: Default Bulk_Mode Decision Box to false (Single Device) & enable interactive fields
+    input.Bulk_Mode = false;
+    show Bulk_Mode;
+    enable Bulk_Mode;
     enable Serial_Number;
     enable Product_Model;
     enable Lot;
@@ -58,7 +61,9 @@ if(input.ID == null)
 }
 else
 {
-    // 4. EDIT Mode: Serial Number and Product Model are immutable
+    // 4. EDIT Mode: Hide Bulk_Mode toggle; Serial Number and Product Model are immutable
+    hide Bulk_Mode;
+    disable Serial_Number;
     disable Serial_Number;
     disable Product_Model;
     

@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Update Device Stage (Action Handler Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Update_Device_Stage -> Submit -> On Click
-// File Path    : scripts/functions/handle_update_device_stage.deluge
-// Fields Used  : [Select_Devices, New_Device_Stage]
-// Cross-Forms  : [Devices]
-// Purpose      : Validates selected devices and target stage, blocks active
-//                deployed units, harmonizes hardware-specific Stages 1 and 2,
-//                and batch-updates Devices.Device_Stage inside try-catch.
-// Optimization : Single batch fetch [ID in select_devices] prevents loop queries.
-// ==============================================================================
-
 string handle_update_device_stage(list select_devices, string new_device_stage)
 {
+    // ==============================================================================
+    // Module Name  : Update Device Stage (Action Handler Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Update_Device_Stage -> Submit -> On Click
+    // File Path    : scripts/functions/handle_update_device_stage.deluge
+    // Fields Used  : [Select_Devices, New_Device_Stage]
+    // Cross-Forms  : [Devices]
+    // Purpose      : Validates selected devices and target stage, blocks active
+    //                deployed units, harmonizes hardware-specific Stages 1 and 2,
+    //                and batch-updates Devices.Device_Stage inside try-catch.
+    // Optimization : Single batch fetch [ID in select_devices] prevents loop queries.
+    // ==============================================================================
     err_msg = "";
     try
     {

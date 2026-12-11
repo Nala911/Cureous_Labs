@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Update Device Custody (Action Handler Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Update_Device_Custody -> Submit -> On Click
-// File Path    : scripts/functions/handle_update_device_custody.deluge
-// Fields Used  : [Select_Devices, Target_Office, Target_Customer]
-// Cross-Forms  : [Devices, Deployments]
-// Purpose      : Validates selected devices and mutual-exclusion destination,
-//                blocks active deployments and non-ready customer transfers, and
-//                batch-updates Devices custody & Device_State inside try-catch.
-// Optimization : Two batch queries ([ID in dev_ids] and open Deployments check)
-//                prevent statement exhaustion even on 100+ selected devices.
-// ==============================================================================
-
 string handle_update_device_custody(list select_devices, int target_office, int target_customer)
 {
+    // ==============================================================================
+    // Module Name  : Update Device Custody (Action Handler Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Update_Device_Custody -> Submit -> On Click
+    // File Path    : scripts/functions/handle_update_device_custody.deluge
+    // Fields Used  : [Select_Devices, Target_Office, Target_Customer]
+    // Cross-Forms  : [Devices, Deployments]
+    // Purpose      : Validates selected devices and mutual-exclusion destination,
+    //                blocks active deployments and non-ready customer transfers, and
+    //                batch-updates Devices custody & Device_State inside try-catch.
+    // Optimization : Two batch queries ([ID in dev_ids] and open Deployments check)
+    //                prevent statement exhaustion even on 100+ selected devices.
+    // ==============================================================================
     err_msg = "";
     try
     {

@@ -1,20 +1,19 @@
-// ==============================================================================
-// Module Name  : Devices (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Devices workflows (On User Input & On Validate)
-// File Path    : scripts/functions/parse_device_serial.deluge
-// Fields Used  : [Product_Model_Name, Serial_Prefix]
-// Cross-Forms  : [Devices, Product_Models]
-// Purpose      : Single source of truth for parsing and classifying Cureous
-//                hardware serial numbers on individual intake. Trims/uppercases
-//                serial, validates CU or OV token, and resolves model name
-//                dynamically from Product_Models.Serial_Prefix (longest prefix
-//                first, with ALT8/ALT/ET fallback).
-// Optimization : Single Product_Models fetch + O(1) prefix map lookup.
-// ==============================================================================
-
 map parse_device_serial(string raw_sn)
 {
+    // ==============================================================================
+    // Module Name  : Devices (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Devices workflows (On User Input & On Validate)
+    // File Path    : scripts/functions/parse_device_serial.deluge
+    // Fields Used  : [Product_Model_Name, Serial_Prefix]
+    // Cross-Forms  : [Devices, Product_Models]
+    // Purpose      : Single source of truth for parsing and classifying Cureous
+    //                hardware serial numbers on individual intake. Trims/uppercases
+    //                serial, validates CU or OV token, and resolves model name
+    //                dynamically from Product_Models.Serial_Prefix (longest prefix
+    //                first, with ALT8/ALT/ET fallback).
+    // Optimization : Single Product_Models fetch + O(1) prefix map lookup.
+    // ==============================================================================
     result = map();
     result.put("clean_sn", "");
     result.put("is_valid", "false");

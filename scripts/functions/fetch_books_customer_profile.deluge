@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Customers (Books Contact Detail Fetcher)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Customers -> Customer_Name -> On User Input
-// File Path    : scripts/functions/fetch_books_customer_profile.deluge
-// Fields Used  : [Customer_ID, Customer_Type, Billing_Address]
-// Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
-// Purpose      : Looks up an exact Books contact by name using cached org_id,
-//                retrieves full profile via getRecordsByID, and formats Billing
-//                Address + GSTIN + Contact metadata inside try-catch protection.
-// Optimization : Uses cached BOOKS_ORG_ID (App_Settings) + targeted search_text.
-// ==============================================================================
-
 map fetch_books_customer_profile(string target_name)
 {
+    // ==============================================================================
+    // Module Name  : Customers (Books Contact Detail Fetcher)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Customers -> Customer_Name -> On User Input
+    // File Path    : scripts/functions/fetch_books_customer_profile.deluge
+    // Fields Used  : [Customer_ID, Customer_Type, Billing_Address]
+    // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+    // Purpose      : Looks up an exact Books contact by name using cached org_id,
+    //                retrieves full profile via getRecordsByID, and formats Billing
+    //                Address + GSTIN + Contact metadata inside try-catch protection.
+    // Optimization : Uses cached BOOKS_ORG_ID (App_Settings) + targeted search_text.
+    // ==============================================================================
     result = map();
     result.put("found", "false");
     result.put("customer_id", "");

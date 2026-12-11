@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Customers (Books Contact Dropdown Loader)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Customers -> Form Actions -> On Load (Add Mode)
-// File Path    : scripts/functions/get_unonboarded_books_customers.deluge
-// Fields Used  : [Customer_Name]
-// Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
-// Purpose      : Fetches all active Zoho Books customers with full pagination
-//                (>200 customers supported via page_context.has_more_page),
-//                excludes customers already onboarded in Creator, and returns an
-//                alphabetically sorted list inside try-catch error protection.
-// Optimization : Uses cached BOOKS_ORG_ID (App_Settings) and page-stops cleanly.
-// ==============================================================================
-
 list get_unonboarded_books_customers()
 {
+    // ==============================================================================
+    // Module Name  : Customers (Books Contact Dropdown Loader)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Customers -> Form Actions -> On Load (Add Mode)
+    // File Path    : scripts/functions/get_unonboarded_books_customers.deluge
+    // Fields Used  : [Customer_Name]
+    // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+    // Purpose      : Fetches all active Zoho Books customers with full pagination
+    //                (>200 customers supported via page_context.has_more_page),
+    //                excludes customers already onboarded in Creator, and returns an
+    //                alphabetically sorted list inside try-catch error protection.
+    // Optimization : Uses cached BOOKS_ORG_ID (App_Settings) and page-stops cleanly.
+    // ==============================================================================
     names_list = list();
     try
     {

@@ -1,0 +1,49 @@
+void open_billing_from_logs(Billing_Logs selected_logs)
+{
+    // ==============================================================================
+    // Module Name  : Billing Logs (Report Link Name: All_Billing_Logs)
+    // Script Type  : Report Custom Action Function (Namespace: billing_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records (Collection) -> Bill Next Cycle
+    // File Path    : scripts/09_billing_logs/report_all_billing_logs/5_1_All_Billing_Logs_customaction_open_billing.deluge
+    // Fields Used  : [Customer]
+    // Cross-Forms  : [Mark_Deployments_Billed]
+    // Purpose      : Launches Mark_Deployments_Billed in a popup modal from
+    //                All_Billing_Logs with Return_Report=All_Billing_Logs. If selected
+    //                logs share a single Customer, pre-fills ?Customer=<ID>.
+    // Optimization : Reads directly from selected_logs collection. Zero DB queries.
+    // ==============================================================================
+    sel_count = 0;
+    try
+    {
+        common_cust = null;
+        multi_cust = false;
+        for each log_rec in selected_logs
+        {
+            sel_count = sel_count + 1;
+            if(log_rec.Customer != null && !multi_cust)
+            {
+                if(common_cust == null)
+                {
+                    common_cust = log_rec.Customer;
+                }
+                else if(common_cust != log_rec.Customer)
+                {
+                    multi_cust = true;
+                }
+            }
+        }
+        if(!multi_cust && common_cust != null)
+        {
+            openUrl("#Form:Mark_Deployments_Billed?Customer=" + common_cust + "&Return_Report=All_Billing_Logs", "popup window", "height=780px,width=1080px");
+        }
+        else
+        {
+            openUrl("#Form:Mark_Deployments_Billed?Return_Report=All_Billing_Logs", "popup window", "height=780px,width=1080px");
+        }
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_billing_from_logs", "scripts/09_billing_logs/report_all_billing_logs/5_1_All_Billing_Logs_customaction_open_billing.deluge", "All_Billing_Logs -> Bill Next Cycle", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
+        info err_log;
+    }
+}

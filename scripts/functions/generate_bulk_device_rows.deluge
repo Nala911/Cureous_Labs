@@ -1,22 +1,21 @@
-// ==============================================================================
-// Module Name  : Bulk Create Devices (Row Generator & Reference Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Bulk_Create_Devices (On Load, Serial_Numbers On User Input)
-//                and handle_bulk_create_devices fallback
-// File Path    : scripts/functions/generate_bulk_device_rows.deluge
-// Fields Used  : [Lot_ID, Office_Name, Product_Model_Name, Serial_Prefix]
-// Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
-// Purpose      : Parses pasted serial numbers (newlines, spaces, commas, tabs,
-//                semicolons), resolves Product_Model via O(1) Serial_Prefix map,
-//                auto-fills editable Device_Rows with latest Lot, Stage 0, and
-//                default 'Bangalore Office', validates once via
-//                validate_bulk_device_rows, and forwards validation payload.
-// Optimization : Inline O(1) prefix matching avoids loop function calls (respects
-//                75-call limit); forwards val_res so Submit never re-validates.
-// ==============================================================================
-
 map generate_bulk_device_rows(string raw_serials)
 {
+    // ==============================================================================
+    // Module Name  : Bulk Create Devices (Row Generator & Reference Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Bulk_Create_Devices (On Load, Serial_Numbers On User Input)
+    //                and handle_bulk_create_devices fallback
+    // File Path    : scripts/functions/generate_bulk_device_rows.deluge
+    // Fields Used  : [Lot_ID, Office_Name, Product_Model_Name, Serial_Prefix]
+    // Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
+    // Purpose      : Parses pasted serial numbers (newlines, spaces, commas, tabs,
+    //                semicolons), resolves Product_Model via O(1) Serial_Prefix map,
+    //                auto-fills editable Device_Rows with latest Lot, Stage 0, and
+    //                default 'Bangalore Office', validates once via
+    //                validate_bulk_device_rows, and forwards validation payload.
+    // Optimization : Inline O(1) prefix matching avoids loop function calls (respects
+    //                75-call limit); forwards val_res so Submit never re-validates.
+    // ==============================================================================
     result = map();
     header_line = "Serial_Number | Product_Model | Lot | Device_Stage | Current_Office";
     result.put("device_rows_text", header_line);

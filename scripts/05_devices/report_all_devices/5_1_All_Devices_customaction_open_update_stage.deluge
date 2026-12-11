@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Devices (Report Link Name: All_Devices)
-// Script Type  : Report Custom Action Function (Workflow Action Item)
-// Trigger Hook : Report Actions -> For Multiple Records -> Update Stage
-// File Path    : scripts/05_devices/report_all_devices/5_1_All_Devices_customaction_open_update_stage.deluge
-// Fields Used  : [ID]
-// Cross-Forms  : [Update_Device_Stage]
-// Purpose      : Collects selected device IDs and launches Update_Device_Stage in
-//                a popup modal with Select_Devices & Return_Report=All_Devices.
-//                Active-device exclusion alerts execute inside On Load (no alert
-//                in Report Custom Action per Zoho Creator compiler rules).
-// Optimization : Reads directly from selected report collection. Zero DB queries.
-// ==============================================================================
-
 void open_update_stage(Devices selected_devices)
 {
+    // ==============================================================================
+    // Module Name  : Devices (Report Link Name: All_Devices)
+    // Script Type  : Report Custom Action Function (Workflow Action Item)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Update Stage
+    // File Path    : scripts/05_devices/report_all_devices/5_1_All_Devices_customaction_open_update_stage.deluge
+    // Fields Used  : [ID]
+    // Cross-Forms  : [Update_Device_Stage]
+    // Purpose      : Collects selected device IDs and launches Update_Device_Stage in
+    //                a popup modal with Select_Devices & Return_Report=All_Devices.
+    //                Active-device exclusion alerts execute inside On Load (no alert
+    //                in Report Custom Action per Zoho Creator compiler rules).
+    // Optimization : Reads directly from selected report collection. Zero DB queries.
+    // ==============================================================================
     sel_count = 0;
     try
     {

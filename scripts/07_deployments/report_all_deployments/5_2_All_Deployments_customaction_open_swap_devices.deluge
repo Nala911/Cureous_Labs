@@ -1,20 +1,19 @@
-// ==============================================================================
-// Module Name  : Deployments (Report Link Name: All_Deployments)
-// Script Type  : Report Custom Action Function (Namespace: deployments_actions)
-// Trigger Hook : Report Actions -> For Multiple Records -> Swap Devices
-// File Path    : scripts/07_deployments/report_all_deployments/5_2_All_Deployments_customaction_open_swap_devices.deluge
-// Fields Used  : [ID, Deployment_State]
-// Cross-Forms  : [Deployments, Swap_Devices]
-// Purpose      : Launches the Swap_Devices stateless modal from All_Deployments.
-//                Pre-fills Deployment when exactly 1 row is selected (closed
-//                deployments are caught and alerted by Swap_Devices On Load);
-//                opens standalone picker if 0 or multiple rows are selected.
-//                Uses info instead of alert to comply with Function compiler.
-// Optimization : Single collection read, zero extra DB queries.
-// ==============================================================================
-
 void open_swap_devices(Deployments selected_deployments)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Report Link Name: All_Deployments)
+    // Script Type  : Report Custom Action Function (Namespace: deployments_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Swap Devices
+    // File Path    : scripts/07_deployments/report_all_deployments/5_2_All_Deployments_customaction_open_swap_devices.deluge
+    // Fields Used  : [ID, Deployment_State]
+    // Cross-Forms  : [Deployments, Swap_Devices]
+    // Purpose      : Launches the Swap_Devices stateless modal from All_Deployments.
+    //                Pre-fills Deployment when exactly 1 row is selected (closed
+    //                deployments are caught and alerted by Swap_Devices On Load);
+    //                opens standalone picker if 0 or multiple rows are selected.
+    //                Uses info instead of alert to comply with Function compiler.
+    // Optimization : Single collection read, zero extra DB queries.
+    // ==============================================================================
     target_id_ctx = "None";
     try
     {

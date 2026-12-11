@@ -1,20 +1,19 @@
-// ==============================================================================
-// Module Name  : Rental Items (Books Item Dropdown Loader)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Rental_Items -> Form Actions -> On Load (Add Mode)
-// File Path    : scripts/functions/get_unonboarded_books_items.deluge
-// Fields Used  : [Item_Name]
-// Cross-Forms  : [Rental_Items, App_Settings] (Integrates with Zoho Books API)
-// Purpose      : Fetches all active Zoho Books items starting with "Rental"
-//                with full pagination (>200 items supported via
-//                page_context.has_more_page), excludes items already onboarded
-//                in Rental_Items, and returns an alphabetically sorted list
-//                inside try-catch error protection.
-// Optimization : Uses cached BOOKS_ORG_ID (App_Settings) and page-stops cleanly.
-// ==============================================================================
-
 list get_unonboarded_books_items()
 {
+    // ==============================================================================
+    // Module Name  : Rental Items (Books Item Dropdown Loader)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Rental_Items -> Form Actions -> On Load (Add Mode)
+    // File Path    : scripts/functions/get_unonboarded_books_items.deluge
+    // Fields Used  : [Item_Name]
+    // Cross-Forms  : [Rental_Items, App_Settings] (Integrates with Zoho Books API)
+    // Purpose      : Fetches all active Zoho Books items starting with "Rental"
+    //                with full pagination (>200 items supported via
+    //                page_context.has_more_page), excludes items already onboarded
+    //                in Rental_Items, and returns an alphabetically sorted list
+    //                inside try-catch error protection.
+    // Optimization : Uses cached BOOKS_ORG_ID (App_Settings) and page-stops cleanly.
+    // ==============================================================================
     item_names = list();
     try
     {

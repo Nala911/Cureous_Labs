@@ -1,22 +1,21 @@
-// ==============================================================================
-// Module Name  : Bulk Deploy Devices (Intelligent Pairing & Rate Generator)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Bulk_Deploy_Devices (On Load, Deployment_State,
-//                Billing_Mode, Select_Control_Units, Select_Overlays)
-// File Path    : scripts/functions/generate_bulk_deployment_rows.deluge
-// Fields Used  : [Serial_Number, Device_Type, Product_Model, Billing_Mode, Rate]
-// Cross-Forms  : [Devices, Rental_Items, Bulk_Deploy_Devices]
-// Purpose      : Builds and refreshes editable Deployment_Rows text using a 2-pass
-//                model-first pairing algorithm (matching Altern4<->Altern4,
-//                Eturnal<->Eturnal before cross-model or unpaired tails), preserves
-//                user-edited pairings & custom rates across incremental updates,
-//                auto-fills Fixed Monthly Rental_Items.Rate when configured,
-//                and delegates live validation to validate_bulk_deployment_rows.
-// Optimization : At most 2 batched queries inside generator + single validator pass.
-// ==============================================================================
-
 map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows_text, int customer_id, string deployment_state, string billing_mode, date start_date, date next_from, date next_to, string launch_note, bool sync_with_pickers)
 {
+    // ==============================================================================
+    // Module Name  : Bulk Deploy Devices (Intelligent Pairing & Rate Generator)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Bulk_Deploy_Devices (On Load, Deployment_State,
+    //                Billing_Mode, Select_Control_Units, Select_Overlays)
+    // File Path    : scripts/functions/generate_bulk_deployment_rows.deluge
+    // Fields Used  : [Serial_Number, Device_Type, Product_Model, Billing_Mode, Rate]
+    // Cross-Forms  : [Devices, Rental_Items, Bulk_Deploy_Devices]
+    // Purpose      : Builds and refreshes editable Deployment_Rows text using a 2-pass
+    //                model-first pairing algorithm (matching Altern4<->Altern4,
+    //                Eturnal<->Eturnal before cross-model or unpaired tails), preserves
+    //                user-edited pairings & custom rates across incremental updates,
+    //                auto-fills Fixed Monthly Rental_Items.Rate when configured,
+    //                and delegates live validation to validate_bulk_deployment_rows.
+    // Optimization : At most 2 batched queries inside generator + single validator pass.
+    // ==============================================================================
     eff_state = "Rental";
     if(deployment_state != null && deployment_state.trim() != "")
     {

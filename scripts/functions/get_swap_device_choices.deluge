@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Swap Devices (Shared Choice Builder Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Swap_Devices (On Load & Deployment On User Input)
-// File Path    : scripts/functions/get_swap_device_choices.deluge
-// Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
-// Cross-Forms  : [Devices, Swap_Devices]
-// Purpose      : Returns filtered Device IDs for Swap_Devices CU/OV lookups:
-//                [current unit (if any)] + [Available in Stock] + [Idle with
-//                Customer at customer_id] inside try-catch protection.
-// Optimization : Single DB query excluding Rentally Active / Active in Demo at
-//                database layer; eliminates 4-query duplication across scripts.
-// ==============================================================================
-
 list get_swap_device_choices(int customer_id, int current_dev_id, string device_type)
 {
+    // ==============================================================================
+    // Module Name  : Swap Devices (Shared Choice Builder Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Swap_Devices (On Load & Deployment On User Input)
+    // File Path    : scripts/functions/get_swap_device_choices.deluge
+    // Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
+    // Cross-Forms  : [Devices, Swap_Devices]
+    // Purpose      : Returns filtered Device IDs for Swap_Devices CU/OV lookups:
+    //                [current unit (if any)] + [Available in Stock] + [Idle with
+    //                Customer at customer_id] inside try-catch protection.
+    // Optimization : Single DB query excluding Rentally Active / Active in Demo at
+    //                database layer; eliminates 4-query duplication across scripts.
+    // ==============================================================================
     choices = list();
     try
     {

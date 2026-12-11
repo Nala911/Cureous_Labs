@@ -1,23 +1,22 @@
-// ==============================================================================
-// Module Name  : Bulk Create Devices (Live Validator & Reference Builder)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by generate_bulk_device_rows, Bulk_Create_Devices
-//                (Device_Rows -> On User Input), and handle_bulk_create_devices
-// File Path    : scripts/functions/validate_bulk_device_rows.deluge
-// Fields Used  : [Serial_Number, Product_Model_Name, Serial_Prefix, Lot_ID, Office_Name]
-// Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
-// Purpose      : Single source of truth for validating Device_Rows tabular text
-//                and formatting a clean, readable Reference_Guide. Checks column
-//                count, inline serial syntax & dynamic Serial_Prefix matching,
-//                duplicate rows, existing Devices records, Product_Models, Lots,
-//                Offices, Device_Stage validity, and CU/OV Stage 1-2 compatibility.
-// Optimization : Single queries for Product_Models, Lots (merged default + list),
-//                Offices, and 1 batch duplicate check against Devices. Inline
-//                O(1) serial validation avoids Deluge's 75-function-call limit.
-// ==============================================================================
-
 map validate_bulk_device_rows(string device_rows_text, string paste_note)
 {
+    // ==============================================================================
+    // Module Name  : Bulk Create Devices (Live Validator & Reference Builder)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by generate_bulk_device_rows, Bulk_Create_Devices
+    //                (Device_Rows -> On User Input), and handle_bulk_create_devices
+    // File Path    : scripts/functions/validate_bulk_device_rows.deluge
+    // Fields Used  : [Serial_Number, Product_Model_Name, Serial_Prefix, Lot_ID, Office_Name]
+    // Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
+    // Purpose      : Single source of truth for validating Device_Rows tabular text
+    //                and formatting a clean, readable Reference_Guide. Checks column
+    //                count, inline serial syntax & dynamic Serial_Prefix matching,
+    //                duplicate rows, existing Devices records, Product_Models, Lots,
+    //                Offices, Device_Stage validity, and CU/OV Stage 1-2 compatibility.
+    // Optimization : Single queries for Product_Models, Lots (merged default + list),
+    //                Offices, and 1 batch duplicate check against Devices. Inline
+    //                O(1) serial validation avoids Deluge's 75-function-call limit.
+    // ==============================================================================
     result = map();
     result.put("is_valid", "false");
     result.put("has_data_rows", "false");

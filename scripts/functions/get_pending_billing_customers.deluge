@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Mark Deployments Billed (Customer Picker Helper)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Mark_Deployments_Billed -> On Load
-// File Path    : scripts/functions/get_pending_billing_customers.deluge
-// Fields Used  : [Customer, Deployment_State, Next_Billing_From, Customer_Name]
-// Cross-Forms  : [Deployments, Customers]
-// Purpose      : Returns an alphabetically sorted list of Customer IDs that
-//                currently have at least one Rental (or unsettled Idle/Closed)
-//                deployment with a pending billing period (Next_Billing_From != null
-//                && Deployment_State != "Demo").
-// Optimization : Two indexed list queries total. Zero loop queries.
-// ==============================================================================
-
 list get_pending_billing_customers()
 {
+    // ==============================================================================
+    // Module Name  : Mark Deployments Billed (Customer Picker Helper)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Mark_Deployments_Billed -> On Load
+    // File Path    : scripts/functions/get_pending_billing_customers.deluge
+    // Fields Used  : [Customer, Deployment_State, Next_Billing_From, Customer_Name]
+    // Cross-Forms  : [Deployments, Customers]
+    // Purpose      : Returns an alphabetically sorted list of Customer IDs that
+    //                currently have at least one Rental (or unsettled Idle/Closed)
+    //                deployment with a pending billing period (Next_Billing_From != null
+    //                && Deployment_State != "Demo").
+    // Optimization : Two indexed list queries total. Zero loop queries.
+    // ==============================================================================
     sorted_cust_ids = list();
     try
     {

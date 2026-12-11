@@ -1,17 +1,16 @@
-// ==============================================================================
-// Module Name  : Customers (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by fetch_books_customer_profile
-// File Path    : scripts/functions/format_books_billing_address.deluge
-// Fields Used  : None
-// Cross-Forms  : [Customers]
-// Purpose      : Formats Zoho Books billing_address map plus statutory GSTIN,
-//                GST treatment, Phone, and Email into a clean Multi-Line block.
-// Optimization : Pure in-memory string formatting. Zero database or API calls.
-// ==============================================================================
-
 string format_books_billing_address(map contact_map, map fallback_addr_map)
 {
+    // ==============================================================================
+    // Module Name  : Customers (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by fetch_books_customer_profile
+    // File Path    : scripts/functions/format_books_billing_address.deluge
+    // Fields Used  : None
+    // Cross-Forms  : [Customers]
+    // Purpose      : Formats Zoho Books billing_address map plus statutory GSTIN,
+    //                GST treatment, Phone, and Email into a clean Multi-Line block.
+    // Optimization : Pure in-memory string formatting. Zero database or API calls.
+    // ==============================================================================
     formatted = "";
     try
     {

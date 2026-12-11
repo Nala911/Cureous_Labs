@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Customers (Report Link Name: All_Customers)
-// Script Type  : Report Custom Action Function (Namespace: customers_actions)
-// Trigger Hook : Report Actions -> For Single Record -> Bulk Deploy
-// File Path    : scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge
-// Fields Used  : [ID]
-// Cross-Forms  : [Bulk_Deploy_Devices]
-// Purpose      : Launches Bulk_Deploy_Devices in a popup modal pre-filled with the
-//                selected Customer and Return_Report=All_Customers so Submit
-//                refreshes the Customers view and closes cleanly.
-// Optimization : Reads directly from selected_customer record. Zero DB queries.
-// ==============================================================================
-
 void open_bulk_deploy_for_customer(Customers selected_customer)
 {
+    // ==============================================================================
+    // Module Name  : Customers (Report Link Name: All_Customers)
+    // Script Type  : Report Custom Action Function (Namespace: customers_actions)
+    // Trigger Hook : Report Actions -> For Single Record -> Bulk Deploy
+    // File Path    : scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge
+    // Fields Used  : [ID]
+    // Cross-Forms  : [Bulk_Deploy_Devices]
+    // Purpose      : Launches Bulk_Deploy_Devices in a popup modal pre-filled with the
+    //                selected Customer and Return_Report=All_Customers so Submit
+    //                refreshes the Customers view and closes cleanly.
+    // Optimization : Reads directly from selected_customer record. Zero DB queries.
+    // ==============================================================================
     cust_id_val = "";
     try
     {

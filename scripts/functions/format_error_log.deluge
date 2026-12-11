@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Core Error Handling (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called from catch(e) blocks across Standalone & Custom Action Functions
-// File Path    : scripts/functions/format_error_log.deluge
-// Fields Used  : None
-// Cross-Forms  : All Modules
-// Purpose      : Builds a standardized, copy-pasteable [CUREOUS SCRIPT ERROR]
-//                diagnostic block containing Function, File Path, Trigger, Line,
-//                Type, Message, and Input Context so errors can be pasted directly
-//                into Antigravity for rapid diagnosis.
-// Optimization : Pure string concatenation with null guards. Zero queries.
-// ==============================================================================
-
 string format_error_log(string fn_name, string file_path, string trigger_hook, string err_line, string err_type, string err_msg, string context_info)
 {
+    // ==============================================================================
+    // Module Name  : Core Error Handling (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called from catch(e) blocks across Standalone & Custom Action Functions
+    // File Path    : scripts/functions/format_error_log.deluge
+    // Fields Used  : None
+    // Cross-Forms  : All Modules
+    // Purpose      : Builds a standardized, copy-pasteable [CUREOUS SCRIPT ERROR]
+    //                diagnostic block containing Function, File Path, Trigger, Line,
+    //                Type, Message, and Input Context so errors can be pasted directly
+    //                into Antigravity for rapid diagnosis.
+    // Optimization : Pure string concatenation with null guards. Zero queries.
+    // ==============================================================================
     safe_fn = "Unknown";
     if(fn_name != null && fn_name != "")
     {

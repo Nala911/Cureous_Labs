@@ -70,6 +70,7 @@ scripts/
   1. **Report Header / Top Bar** *(No record selection)*: Bulk creation wizards (e.g., `Bulk Deploy`).
   2. **Single Record / Detail View** *(1 row)*: Record-specific actions with condition guards (e.g., `Swap Device`, `Close Deployment` when `State != "Returned"`).
   3. **Multiple Records** *(Checkbox selection)*: Batch updates across selected rows (e.g., `Update Stage`, `Update Custody`).
+- **One-Way Decision Box Launcher Standard**: Standalone stateless forms that do not rely on report row selection (e.g., `Bulk_Create_Devices`, standalone `Bulk_Deploy_Devices`) are launched one-way from the relevant usual primary form (`Devices`, `Deployments`) using a **Decision Box** (`Bulk_Mode`, default `false`, shown only in standalone Add mode). Never add reverse navigation toggles inside the target stateless forms.
 
 ### Standardized Documentation Tracking for Stateless Forms
 - **Module Doc Action Map (`docs/modules/<xx_module>.md`)**: Every multi-form module doc must maintain a **Stateless Wizards & Action Buttons Table** at the top of its Stateless Utilities / Action Buttons section using these exact columns:
@@ -88,7 +89,10 @@ Trigger Numbering Sequence:
 - `5+` = Custom Actions / Functions / Schedules (`5_1_<FormName>_onclick_<action>.deluge`)
 
 ### Script File Header Standard
-Every `.deluge` file must begin with this standardized single-line comment header:
+Every `.deluge` file must include this standardized single-line comment header:
+- **Form & Stateless Workflows**: Place the header block at **Line 1** (top of file).
+- **Standalone Functions (`scripts/functions/`) & Report Custom Action Functions (`scripts/**/report_*/`)**: Start **Line 1** with the function signature (`<return_type> <function_name>(...)`), and place the header block immediately **inside `{ ... }`** (indented 4 spaces). Zoho Creator's Function Editor rejects `//` comments before the return type keyword.
+
 ```deluge
 // ==============================================================================
 // Module Name  : <Module Name> (Form Link Name: <Form_Link_Name>)

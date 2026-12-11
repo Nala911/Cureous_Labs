@@ -3,14 +3,15 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/05_devices/stateless_bulk_create/1_Bulk_Create_Devices_onload.deluge
-// Fields Used  : [Device_Rows, Reference_Guide]
+// Fields Used  : [Device_Rows, Reference_Guide, Return_Report]
 // Cross-Forms  : [Lots, Product_Models, Offices]
-// Purpose      : Locks Reference_Guide as read-only and populates valid Lots,
-//                Product_Models, Offices, and Device Stages along with the
-//                Device_Rows header template via generate_bulk_device_rows.
+// Purpose      : Hides Return_Report helper, locks Reference_Guide as read-only,
+//                and populates valid Lots, Product_Models, Offices, and Device
+//                Stages along with the Device_Rows template via generate_bulk_device_rows.
 // Optimization : Delegates all master list fetches to generate_bulk_device_rows.
 // ==============================================================================
 
+hide Return_Report;
 disable Reference_Guide;
 gen_res = thisapp.generate_bulk_device_rows("");
 if(gen_res.get("_error") != null && gen_res.get("_error") != "")

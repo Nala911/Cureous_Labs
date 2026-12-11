@@ -73,6 +73,9 @@
 10. **Mfg Date** `[Date - Hidden on Add / Disabled on Edit]` (Immutable manufacturing completion date)
     - Field Link Name: `Mfg_Date`
     - Form Behavior: Hidden on Add; Visible & Disabled in Edit mode. Automatically stamped once with `zoho.currentdate` the first time the device reaches `"6 - Ready Condition"` (via `Devices` Form, `Update_Device_Stage`, `Bulk_Create_Devices`, `Close_Deployments`, or `Swap_Devices`) and remains unchanged through subsequent repairs, disinfection, or retesting.
+11. **Bulk Create Mode?** `[Decision Box - Default false on Add / Hidden on Edit]`
+    - Field Link Name: `Bulk_Mode`
+    - Form Behavior: Shown only in Add mode (`default = false`). Checking `Bulk_Mode` immediately switches via `openUrl` (`2_3_Devices_onuserinput_bulk_mode.deluge`) to `Bulk_Create_Devices` so warehouse staff can jump straight to batch intake without sidebar navigation.
 
 ---
 
@@ -82,8 +85,14 @@
 - **File**: `scripts/05_devices/form_devices/1_Devices_onload.deluge`
 - **Trigger**: Created or Edited -> Form Actions -> On Load
 - **Plain English Logic**:
-  - In ADD Mode: Enable `Serial_Number`, `Product_Model`, `Lot`, and `Current_Office` as interactive fields. Dynamically query `Lots` to auto-select the latest lot created by default and query `Offices` to auto-default `Current_Office` to `"Bangalore Office"`. Keep `Device_Type` disabled to provide clear context without user editing. Hide remaining lifecycle fields (`Current_Customer`, `Device_Stage`, `Device_State`, `Mfg_Date`).
-  - In EDIT Mode: Lock `Serial_Number` and `Product_Model`. Keep `Lot` enabled so technicians can reassign lots if necessary. Display and lock context and lifecycle fields (`Device_State`, `Device_Type`, `Current_Customer`, `Current_Office`, `Mfg_Date`). Dynamically filter `Device_Stage` by clearing static choices via `clear Device_Stage;` and loading hardware-specific stages from the shared standalone function `scripts/functions/get_device_stages.deluge` (`thisapp.get_device_stages(dev_type)`), re-asserting the current saved stage, and enabling `Device_Stage` unless `Device_State` is `"Rentally Active"` or `"Active in Demo"` (locked while actively deployed).
+  - In ADD Mode: Default `Bulk_Mode` Decision Box to `false` (`Single` mode) and show/enable it, enable `Serial_Number`, `Product_Model`, `Lot`, and `Current_Office` as interactive fields. Dynamically query `Lots` to auto-select the latest lot created by default and query `Offices` to auto-default `Current_Office` to `"Bangalore Office"`. Keep `Device_Type` disabled to provide clear context without user editing. Hide remaining lifecycle fields (`Current_Customer`, `Device_Stage`, `Device_State`, `Mfg_Date`).
+  - In EDIT Mode: Hide `Bulk_Mode`, lock `Serial_Number` and `Product_Model`. Keep `Lot` enabled so technicians can reassign lots if necessary. Display and lock context and lifecycle fields (`Device_State`, `Device_Type`, `Current_Customer`, `Current_Office`, `Mfg_Date`). Dynamically filter `Device_Stage` by clearing static choices via `clear Device_Stage;` and loading hardware-specific stages from the shared standalone function `scripts/functions/get_device_stages.deluge` (`thisapp.get_device_stages(dev_type)`), re-asserting the current saved stage, and enabling `Device_Stage` unless `Device_State` is `"Rentally Active"` or `"Active in Demo"` (locked while actively deployed).
+
+### Workflow 2.3: On User Input (Bulk Mode Toggle)
+- **File**: `scripts/05_devices/form_devices/2_3_Devices_onuserinput_bulk_mode.deluge`
+- **Trigger**: Created -> Field Actions -> `Bulk_Mode` -> On User Input
+- **Plain English Logic**:
+  - When `input.ID == null && input.Bulk_Mode == true`, redirects cleanly in the same window to `#Form:Bulk_Create_Devices`.
 
 ### Workflow 2: On User Input (Step 1: Serial Number)
 - **File**: `scripts/05_devices/form_devices/2_1_Devices_onuserinput_serialnumber.deluge`
@@ -133,7 +142,7 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 
 | Action Button Label | Report & Placement | Condition | Launcher Function & Namespace | Target Stateless Form | Script Folder |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Bulk Create Devices** *(Sidebar)* | Sidebar Navigation -> Devices / Utilities | Always | *Direct Form Open (no row selection needed)* | `Bulk_Create_Devices` | `scripts/05_devices/stateless_bulk_create/` |
+| **Bulk Create Devices** | `Devices` Add Form (`Bulk_Mode`) & Sidebar (`Devices` section) | Add Mode | *`Bulk_Mode` Decision Box -> `openUrl("#Form:Bulk_Create_Devices", "same window")`* | `Bulk_Create_Devices` | `scripts/05_devices/stateless_bulk_create/` |
 | **Update Stage** | `All_Devices` -> Multiple Records | Always | `open_update_stage(Devices selected_devices)` *(Namespace: `Default` / `devices_actions`)* | `Update_Device_Stage` | `scripts/05_devices/stateless_update_stage/` |
 | **Update Custody** | `All_Devices` -> Multiple Records | Always | `open_update_custody(Devices selected_devices)` *(Namespace: `Default` / `devices_actions`)* | `Update_Device_Custody` | `scripts/05_devices/stateless_update_custody/` |
 | **Deploy Devices** | `All_Devices` -> Multiple Records | Always | `open_deploy_devices(Devices selected_devices)` *(Namespace: `Default` / `devices_actions`)* | `Deployments` *(pre-filled popup)* | `scripts/05_devices/report_all_devices/` |
@@ -186,7 +195,7 @@ To provide high-speed, user-friendly batch processing without relying on Creator
     - Thin wrapper invokes `thisapp.handle_update_device_custody(...)` inside `try-catch` error protection (`format_error_log`). Validates selections, fetches target devices and checks active states (`"Rentally Active"` / `"Active in Demo"`) plus open `Deployments` (`Deployment_State != "Closed"`). Enforces `"6 - Ready Condition"` when `Target_Customer` is selected. For `Target_Office`: updates `Current_Office`, clears `Current_Customer`, and sets `Device_State = "Available in Stock"`. For `Target_Customer`: updates `Current_Customer`, clears `Current_Office`, and sets `Device_State = "Idle with Customer"` (so devices are parked at the customer site until an active `Deployments` record marks them `"Rentally Active"` or `"Active in Demo"`). Alerts only on validation/runtime error, and refreshes parent report & closes modal (popup) or redirects to `All_Devices` (standalone).
 
 ### C. Utility 3: Bulk Create Devices (`Bulk_Create_Devices`)
-- **Form Type**: Stateless Form (No record storage; launched from Sidebar navigation; executes Deluge on submit)
+- **Form Type**: Stateless Form (No record storage; launched via `Devices` Add `Bulk_Mode` toggle or Sidebar; executes Deluge on submit)
 - **Form Link Name**: `Bulk_Create_Devices`
 - **Fields**:
   1. **Serial Numbers** `[Multi Line]`
@@ -198,15 +207,18 @@ To provide high-speed, user-friendly batch processing without relying on Creator
   3. **Reference Guide** `[Multi Line]`
      - Field Link Name: `Reference_Guide`
      - Behavior: Disabled read-only context box populated cleanly with bulleted sections for Live Validation Status plus valid `Lots`, `Product_Models`, `Offices`, and grouped `Device_Stage` names (`Shared`, `Control Unit Only`, `Overlay Only`). Updated live on both `Serial_Numbers` and `Device_Rows` user input via `scripts/functions/validate_bulk_device_rows.deluge`.
+  4. **Return Report** `[Single Line - Hidden System Helper]`
+     - Field Link Name: `Return_Report`
+     - Behavior: Hidden on load; optionally receives parent report link name when launched as a popup so Submit refreshes parent & closes cleanly.
 - **Workflows**:
   - **On Load**: `scripts/05_devices/stateless_bulk_create/1_Bulk_Create_Devices_onload.deluge`
-    - Disables `Reference_Guide` and loads the `Device_Rows` header template plus valid master reference values via `generate_bulk_device_rows("")`.
+    - Hides `Return_Report`, disables `Reference_Guide`, and loads the `Device_Rows` header template plus valid master reference values via `generate_bulk_device_rows("")`.
   - **On User Input (Serial Numbers)**: `scripts/05_devices/stateless_bulk_create/2_1_Bulk_Create_Devices_onuserinput_serial_numbers.deluge`
     - Calls `scripts/functions/generate_bulk_device_rows.deluge` to parse tokens, classify hardware & product model via `parse_device_serial`, populate editable `Device_Rows` (with latest `Lot` and `"Bangalore Office"`), and delegate batch validation & formatted `Reference_Guide` output to `validate_bulk_device_rows`.
   - **On User Input (Device Rows)**: `scripts/05_devices/stateless_bulk_create/2_2_Bulk_Create_Devices_onuserinput_device_rows.deluge`
     - Calls `scripts/functions/validate_bulk_device_rows.deluge` to re-validate edited `Device_Rows` in real time and immediately refresh `Reference_Guide` so corrected errors clear and new row mistakes are flagged before submission.
   - **On Click of Submit**: `scripts/05_devices/stateless_bulk_create/5_1_Bulk_Create_Devices_onclick_submit.deluge` (delegates to `scripts/functions/handle_bulk_create_devices.deluge`)
-    - Thin wrapper invokes `thisapp.handle_bulk_create_devices(input.Device_Rows, input.Serial_Numbers)` inside `try-catch`. Reuses `validate_bulk_device_rows` for strict per-row validation (with automatic `Serial_Numbers` fallback if submitted before blur), alerts exact row/field fixes needed on any error, inserts all `Devices` records with `Device_State = "Available in Stock"` once 100% pass, and redirects to `All_Devices`.
+    - Thin wrapper invokes `thisapp.handle_bulk_create_devices(input.Device_Rows, input.Serial_Numbers)` inside `try-catch`. Reuses `validate_bulk_device_rows` for strict per-row validation (with automatic `Serial_Numbers` fallback if submitted before blur), alerts exact row/field fixes needed on any error, inserts all `Devices` records with `Device_State = "Available in Stock"` once 100% pass, and refreshes parent & closes modal (when `Return_Report` is set) or redirects to `All_Devices`.
 
 ### D. Report Custom Action Integration on `All_Devices`
 - **Action 1**: `Update Stage` -> Collects selected device IDs and opens `Update_Device_Stage` in a pop-up window (`Select_Devices` and `Return_Report=All_Devices`); exclusions are alerted inside `On Load` (zero `alert` statements in Report Custom Actions).

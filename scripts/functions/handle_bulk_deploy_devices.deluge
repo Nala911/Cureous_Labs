@@ -1,25 +1,24 @@
-// ==============================================================================
-// Module Name  : Bulk Deploy Devices (Atomic Submit Handler)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Bulk_Deploy_Devices -> Submit Button -> On Click
-// File Path    : scripts/functions/handle_bulk_deploy_devices.deluge
-// Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
-//                 Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
-//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
-//                 Deployment_Summary, Control_Unit, Overlay, Device_State,
-//                 Current_Customer, Current_Office]
-// Cross-Forms  : [Deployments, Devices, Product_Models, Customers]
-// Purpose      : Performs final atomic server-side validation across header &
-//                Deployment_Rows via validate_bulk_deployment_rows, batch-inserts
-//                active Deployments records, and syncs all affected Devices in a
-//                single batched query inside try-catch protection.
-// Optimization : Zero DB queries inside the Deployments insert loop (pre-computes
-//                customer summary prefix & billing period once); 1 batch Devices
-//                update loop after inserts.
-// ==============================================================================
-
 string handle_bulk_deploy_devices(int customer_id, date start_date, string deployment_state, string billing_mode, date next_from, date next_to, string deployment_rows_text)
 {
+    // ==============================================================================
+    // Module Name  : Bulk Deploy Devices (Atomic Submit Handler)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Bulk_Deploy_Devices -> Submit Button -> On Click
+    // File Path    : scripts/functions/handle_bulk_deploy_devices.deluge
+    // Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
+    //                 Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
+    //                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
+    //                 Deployment_Summary, Control_Unit, Overlay, Device_State,
+    //                 Current_Customer, Current_Office]
+    // Cross-Forms  : [Deployments, Devices, Product_Models, Customers]
+    // Purpose      : Performs final atomic server-side validation across header &
+    //                Deployment_Rows via validate_bulk_deployment_rows, batch-inserts
+    //                active Deployments records, and syncs all affected Devices in a
+    //                single batched query inside try-catch protection.
+    // Optimization : Zero DB queries inside the Deployments insert loop (pre-computes
+    //                customer summary prefix & billing period once); 1 batch Devices
+    //                update loop after inserts.
+    // ==============================================================================
     err_msg = "";
     try
     {

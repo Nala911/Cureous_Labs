@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Deployments (Sync Handler Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Deployments -> Form Actions -> On Success
-// File Path    : scripts/functions/sync_deployment_devices.deluge
-// Fields Used  : [Deployment_State, Customer, Control_Unit, Overlay]
-// Cross-Forms  : [Devices]
-// Purpose      : Synchronizes physical Control Unit and Overlay records in
-//                Devices based on Deployment_State inside a try-catch block,
-//                returning a formatted error log if any update fails.
-// Optimization : Targeted direct record updates by PK.
-// ==============================================================================
-
 string sync_deployment_devices(string deployment_state, int customer_id, int control_unit_id, int overlay_id)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Sync Handler Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Deployments -> Form Actions -> On Success
+    // File Path    : scripts/functions/sync_deployment_devices.deluge
+    // Fields Used  : [Deployment_State, Customer, Control_Unit, Overlay]
+    // Cross-Forms  : [Devices]
+    // Purpose      : Synchronizes physical Control Unit and Overlay records in
+    //                Devices based on Deployment_State inside a try-catch block,
+    //                returning a formatted error log if any update fails.
+    // Optimization : Targeted direct record updates by PK.
+    // ==============================================================================
     err_msg = "";
     try
     {

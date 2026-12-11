@@ -1,0 +1,16 @@
+// ==============================================================================
+// Module Name  : Deployments (Form Link Name: Deployments)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created -> Field Actions -> Bulk_Mode -> On User Input
+// File Path    : scripts/07_deployments/form_deployments/2_10_Deployments_onuserinput_bulk_mode.deluge
+// Fields Used  : [Bulk_Mode, Return_Report]
+// Cross-Forms  : [Bulk_Deploy_Devices]
+// Purpose      : Redirects immediately to Bulk_Deploy_Devices when the user checks
+//                Bulk_Mode on a standalone Add load.
+// Optimization : Zero database queries. Direct same-window form switch.
+// ==============================================================================
+
+if(input.ID == null && input.Bulk_Mode == true && (input.Return_Report == null || input.Return_Report == ""))
+{
+    openUrl("#Form:Bulk_Deploy_Devices", "same window");
+}

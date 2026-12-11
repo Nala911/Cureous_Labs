@@ -72,3 +72,16 @@ The architecture maintains clean boundaries between Zoho Creator (operational ha
 | **Biomedical QC Engineer** | Read | Read / Stages | No Access | No Access |
 | **Field Service Tech** | Read | Read | Read / Swap | No Access |
 | **Accounts Executive** | Create/Edit | Read | Edit Billing / View | Sync Contacts/Items & Draft Invoices |
+
+---
+
+## 6. Navigation & Stateless Utility Access Architecture
+
+- **Zero Wrapper Pages**: Core workflows stay directly inside native Reports (`All_Devices`, `All_Deployments`, `All_Customers`, `All_Billing_Logs`) and primary forms without redundant embedded Page wrappers.
+- **One-Way Decision Box Launchers**: Usual primary forms (`Devices` and `Deployments`) expose a lightweight Add-mode **Decision Box** (`Bulk_Mode`, default `false`; hidden on Edit and popup modals) that switches one-way via `openUrl(..., "same window")` to `Bulk_Create_Devices` and `Bulk_Deploy_Devices`. Target stateless forms stay clean without reverse navigation toggles.
+- **Context-Aware Report Action Bars**:
+  - `All_Devices`: `Update Stage`, `Update Custody`, `Deploy Devices` (smart router: `<= 2` ready devices -> `Deployments`, `3+` or `2+ CU/OV` -> `Bulk_Deploy_Devices`).
+  - `All_Deployments`: `Bulk Deploy` (single-customer auto-pre-fill), `Close Deployments`, `Swap Devices`, `Mark as Billed`.
+  - `All_Customers`: `Bulk Deploy` and `Bill Customer` (pre-fills `?Customer=<ID>`).
+  - `All_Billing_Logs`: `Bill Next Cycle` (pre-fills single Customer if selected logs share 1 account).
+- **Sidebar Hygiene**: Selection-only wizards (`Update_Device_Stage`, `Update_Device_Custody`, `Close_Deployments`, `Swap_Devices`) are hidden from the sidebar; standalone creation/billing utilities (`Bulk_Create_Devices`, `Bulk_Deploy_Devices`, `Mark_Deployments_Billed`) sit directly under their parent module sections (`Devices`, `Deployments`).

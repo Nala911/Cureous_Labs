@@ -7,7 +7,7 @@
 //                 Deployment_State, Deployment_Summary, Previous_Deployment, Billing_Mode,
 //                 Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
 //                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
-//                 Last_Billed_Period, Notes, Return_Report, Launch_Alert]
+//                 Last_Billed_Period, Notes, Return_Report, Launch_Alert, Bulk_Mode]
 // Cross-Forms  : [Devices, Rental_Items]
 // Purpose      : Initializes Add/Edit UI state, filters ready devices in Add
 //                mode while preserving URL pre-fills, displays launch alerts,
@@ -65,7 +65,18 @@ disable Last_Billed_Period;
 
 if(input.ID == null)
 {
-    // 1. ADD Mode: Enable interactive deployment fields and hide Deployment_End_Date / Last_Billed_Period
+    // 1. ADD Mode: Show Bulk_Mode Decision Box (default false = Single) only when opened directly
+    if(input.Return_Report == null || input.Return_Report == "")
+    {
+        input.Bulk_Mode = false;
+        show Bulk_Mode;
+        enable Bulk_Mode;
+    }
+    else
+    {
+        hide Bulk_Mode;
+    }
+    // Enable interactive deployment fields and hide Deployment_End_Date / Last_Billed_Period
     enable Customer;
     enable Control_Unit;
     enable Overlay;
@@ -249,7 +260,8 @@ if(input.ID == null)
 }
 else
 {
-    // 2. EDIT Mode: Audit lock if deployment is already closed
+    // 2. EDIT Mode: Hide Bulk_Mode toggle; audit lock if deployment is already closed
+    hide Bulk_Mode;
     if(input.Deployment_State == "Closed")
     {
         show Deployment_End_Date;

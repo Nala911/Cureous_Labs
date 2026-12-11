@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Devices (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Devices On Load and Update_Device_Stage On Load
-// File Path    : scripts/functions/get_device_stages.deluge
-// Fields Used  : None
-// Cross-Forms  : [Devices, Update_Device_Stage]
-// Purpose      : Central single source of truth for Device_Stage dropdown options.
-//                Pass "Control Unit" for CU stages, "Overlay" for OV stages, or
-//                "All" (or empty/null) for all 12 unified lifecycle choices.
-// Optimization : Pure in-memory list construction. Zero database queries.
-// ==============================================================================
-
 list get_device_stages(string device_type)
 {
+    // ==============================================================================
+    // Module Name  : Devices (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Devices On Load and Update_Device_Stage On Load
+    // File Path    : scripts/functions/get_device_stages.deluge
+    // Fields Used  : None
+    // Cross-Forms  : [Devices, Update_Device_Stage]
+    // Purpose      : Central single source of truth for Device_Stage dropdown options.
+    //                Pass "Control Unit" for CU stages, "Overlay" for OV stages, or
+    //                "All" (or empty/null) for all 12 unified lifecycle choices.
+    // Optimization : Pure in-memory list construction. Zero database queries.
+    // ==============================================================================
     stages = list();
     try
     {

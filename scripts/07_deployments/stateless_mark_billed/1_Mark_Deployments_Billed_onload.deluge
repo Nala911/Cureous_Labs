@@ -71,6 +71,13 @@ if(resolved_cust_id == null && pre_ids.size() > 0)
         resolved_cust_id = common_cust;
     }
 }
+customer_not_pending = false;
+if(resolved_cust_id != null && !cust_ids.contains(resolved_cust_id))
+{
+    customer_not_pending = true;
+    resolved_cust_id = null;
+    input.Customer = null;
+}
 
 // 5. Populate Deployments ONLY when a Customer is selected
 clear Deployments;
@@ -126,10 +133,14 @@ else
     }
 }
 
-// 7. Alert only if zero pending customers exist or invalid/excluded URL IDs were skipped
+// 7. Alert only if zero pending customers exist, pre-filled customer has none, or URL IDs were skipped
 if(cust_ids.size() == 0)
 {
     alert "No deployments currently have a pending billing period.";
+}
+else if(customer_not_pending)
+{
+    alert "The selected customer currently has no deployments with a pending unbilled period.";
 }
 else if(pre_ids.size() > 0)
 {

@@ -1,20 +1,19 @@
-// ==============================================================================
-// Module Name  : Devices (Report Link Name: All_Devices)
-// Script Type  : Report Custom Action Function (Workflow Action Item)
-// Trigger Hook : Report Actions -> For Multiple Records -> Deploy Devices
-// File Path    : scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge
-// Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
-// Cross-Forms  : [Deployments, Bulk_Deploy_Devices]
-// Purpose      : Smart deployment router from All_Devices: opens single-pair
-//                Deployments for <= 2 valid ready devices (at most 1 CU & 1 OV),
-//                and automatically routes 3+ selected devices (or 2+ CUs / 2+ OVs)
-//                to Bulk_Deploy_Devices pre-filled with ready Control Units,
-//                Overlays, Customer custody, and Return_Report=All_Devices.
-// Optimization : Reads directly from selected_devices collection. Zero queries.
-// ==============================================================================
-
 void open_deploy_devices(Devices selected_devices)
 {
+    // ==============================================================================
+    // Module Name  : Devices (Report Link Name: All_Devices)
+    // Script Type  : Report Custom Action Function (Workflow Action Item)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Deploy Devices
+    // File Path    : scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge
+    // Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
+    // Cross-Forms  : [Deployments, Bulk_Deploy_Devices]
+    // Purpose      : Smart deployment router from All_Devices: opens single-pair
+    //                Deployments for <= 2 valid ready devices (at most 1 CU & 1 OV),
+    //                and automatically routes 3+ selected devices (or 2+ CUs / 2+ OVs)
+    //                to Bulk_Deploy_Devices pre-filled with ready Control Units,
+    //                Overlays, Customer custody, and Return_Report=All_Devices.
+    // Optimization : Reads directly from selected_devices collection. Zero queries.
+    // ==============================================================================
     total_count = 0;
     try
     {

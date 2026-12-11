@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Deployments (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Deployments form workflows, Swap_Devices, and advance_billing_period
-// File Path    : scripts/functions/compute_billing_period.deluge
-// Fields Used  : None
-// Cross-Forms  : [Deployments, Swap_Devices]
-// Purpose      : Computes billing cycle start/end dates and formatted period label
-//                ("dd MMM yy - dd MMM yy") for Pay Per Use (period_start to
-//                calendar month-end) and Fixed Monthly (period_start to next
-//                anchored billing day minus 1 day, clamped to month length).
-// Optimization : Pure in-memory date arithmetic. Zero database queries.
-// ==============================================================================
-
 map compute_billing_period(date period_start, string billing_mode, int anchor_day)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Deployments form workflows, Swap_Devices, and advance_billing_period
+    // File Path    : scripts/functions/compute_billing_period.deluge
+    // Fields Used  : None
+    // Cross-Forms  : [Deployments, Swap_Devices]
+    // Purpose      : Computes billing cycle start/end dates and formatted period label
+    //                ("dd MMM yy - dd MMM yy") for Pay Per Use (period_start to
+    //                calendar month-end) and Fixed Monthly (period_start to next
+    //                anchored billing day minus 1 day, clamped to month length).
+    // Optimization : Pure in-memory date arithmetic. Zero database queries.
+    // ==============================================================================
     result = map();
     try
     {

@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Deployments (Shared Utility Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Mark_Deployments_Billed On Click of Submit
-// File Path    : scripts/functions/advance_billing_period.deluge
-// Fields Used  : None
-// Cross-Forms  : [Deployments, Mark_Deployments_Billed]
-// Purpose      : Advances an active Rental deployment to its subsequent billing
-//                cycle: next day after current_to for Pay Per Use, or next month
-//                anchored to anchor_day (clamped to month length) for Fixed Monthly.
-// Optimization : Pure date math delegating cycle formatting to compute_billing_period.
-// ==============================================================================
-
 map advance_billing_period(date current_from, date current_to, string billing_mode, int anchor_day)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Mark_Deployments_Billed On Click of Submit
+    // File Path    : scripts/functions/advance_billing_period.deluge
+    // Fields Used  : None
+    // Cross-Forms  : [Deployments, Mark_Deployments_Billed]
+    // Purpose      : Advances an active Rental deployment to its subsequent billing
+    //                cycle: next day after current_to for Pay Per Use, or next month
+    //                anchored to anchor_day (clamped to month length) for Fixed Monthly.
+    // Optimization : Pure date math delegating cycle formatting to compute_billing_period.
+    // ==============================================================================
     result = map();
     try
     {

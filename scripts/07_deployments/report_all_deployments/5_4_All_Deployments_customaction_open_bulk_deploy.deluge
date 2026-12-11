@@ -1,25 +1,50 @@
-// ==============================================================================
-// Module Name  : Deployments (Report Link Name: All_Deployments)
-// Script Type  : Report Custom Action Function (Namespace: deployments_actions)
-// Trigger Hook : Report Header / Top Bar (No Selection) -> Bulk Deploy
-// File Path    : scripts/07_deployments/report_all_deployments/5_4_All_Deployments_customaction_open_bulk_deploy.deluge
-// Fields Used  : None
-// Cross-Forms  : [Bulk_Deploy_Devices]
-// Purpose      : Launches Bulk_Deploy_Devices in a popup modal from the
-//                All_Deployments report header with Return_Report=All_Deployments
-//                so Submit refreshes the parent report and closes cleanly.
-// Optimization : Zero database queries. Direct modal launch.
-// ==============================================================================
-
-void open_bulk_deploy()
+void open_bulk_deploy(Deployments selected_deployments)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Report Link Name: All_Deployments)
+    // Script Type  : Report Custom Action Function (Namespace: deployments_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records (Collection) -> Bulk Deploy
+    // File Path    : scripts/07_deployments/report_all_deployments/5_4_All_Deployments_customaction_open_bulk_deploy.deluge
+    // Fields Used  : [Customer]
+    // Cross-Forms  : [Bulk_Deploy_Devices]
+    // Purpose      : Launches Bulk_Deploy_Devices in a popup modal from All_Deployments
+    //                with Return_Report=All_Deployments. If selected rows share a single
+    //                Customer, automatically pre-fills ?Customer=<ID>; otherwise opens
+    //                ready to select any Customer.
+    // Optimization : Reads directly from selected_deployments collection. Zero queries.
+    // ==============================================================================
+    sel_count = 0;
     try
     {
-        openUrl("#Form:Bulk_Deploy_Devices?Return_Report=All_Deployments", "popup window", "height=780px,width=920px");
+        common_cust = null;
+        multi_cust = false;
+        for each dep in selected_deployments
+        {
+            sel_count = sel_count + 1;
+            if(dep.Customer != null && !multi_cust)
+            {
+                if(common_cust == null)
+                {
+                    common_cust = dep.Customer;
+                }
+                else if(common_cust != dep.Customer)
+                {
+                    multi_cust = true;
+                }
+            }
+        }
+        if(!multi_cust && common_cust != null)
+        {
+            openUrl("#Form:Bulk_Deploy_Devices?Customer=" + common_cust + "&Return_Report=All_Deployments", "popup window", "height=780px,width=920px");
+        }
+        else
+        {
+            openUrl("#Form:Bulk_Deploy_Devices?Return_Report=All_Deployments", "popup window", "height=780px,width=920px");
+        }
     }
     catch (e)
     {
-        err_log = thisapp.format_error_log("open_bulk_deploy", "scripts/07_deployments/report_all_deployments/5_4_All_Deployments_customaction_open_bulk_deploy.deluge", "All_Deployments Header -> Bulk Deploy", "" + e.lineNo, "" + e.type, "" + e.message, "header_launch");
+        err_log = thisapp.format_error_log("open_bulk_deploy", "scripts/07_deployments/report_all_deployments/5_4_All_Deployments_customaction_open_bulk_deploy.deluge", "All_Deployments -> Bulk Deploy", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
         info err_log;
     }
 }

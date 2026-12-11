@@ -1,24 +1,23 @@
-// ==============================================================================
-// Module Name  : Mark Deployments Billed (Action & Draft Invoice Handler)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Mark_Deployments_Billed -> Submit -> On Click
-// File Path    : scripts/functions/handle_mark_deployments_billed.deluge
-// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Invoice_Notes]
-// Cross-Forms  : [Deployments, Billing_Logs, Rental_Items, Customers, Devices, App_Settings]
-// Purpose      : 1. Validates pending periods & checks Billing_Logs idempotency
-//                   so the same (Deployment, Billing_Period) can never be billed
-//                   twice.
-//                2. If "Create Draft Invoice in Zoho Books": creates 1
-//                   consolidated Draft Invoice per Customer on books.zoho.in
-//                   with all selected Fixed Monthly items & device/period details.
-//                3. Inserts Billing_Logs audit records and advances (or clears
-//                   for Closed/Idle) Next_Billing_* on each Deployment.
-// Optimization : Single batch queries for Deployments, Billing_Logs, Customers,
-//                Rental_Items, and Devices; zero queries inside loops.
-// ==============================================================================
-
 string handle_mark_deployments_billed(list deployment_ids, string billing_action, date invoice_date, string manual_ref, string notes)
 {
+    // ==============================================================================
+    // Module Name  : Mark Deployments Billed (Action & Draft Invoice Handler)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Mark_Deployments_Billed -> Submit -> On Click
+    // File Path    : scripts/functions/handle_mark_deployments_billed.deluge
+    // Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Invoice_Notes]
+    // Cross-Forms  : [Deployments, Billing_Logs, Rental_Items, Customers, Devices, App_Settings]
+    // Purpose      : 1. Validates pending periods & checks Billing_Logs idempotency
+    //                   so the same (Deployment, Billing_Period) can never be billed
+    //                   twice.
+    //                2. If "Create Draft Invoice in Zoho Books": creates 1
+    //                   consolidated Draft Invoice per Customer on books.zoho.in
+    //                   with all selected Fixed Monthly items & device/period details.
+    //                3. Inserts Billing_Logs audit records and advances (or clears
+    //                   for Closed/Idle) Next_Billing_* on each Deployment.
+    // Optimization : Single batch queries for Deployments, Billing_Logs, Customers,
+    //                Rental_Items, and Devices; zero queries inside loops.
+    // ==============================================================================
     err_msg = "";
     try
     {

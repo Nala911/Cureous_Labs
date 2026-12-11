@@ -1,18 +1,17 @@
-// ==============================================================================
-// Module Name  : Deployments (Shared Summary Formatter)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Deployments On Validate and handle_swap_devices
-// File Path    : scripts/functions/format_deployment_summary.deluge
-// Fields Used  : [Customer_Name, Deployment_Summary]
-// Cross-Forms  : [Customers, Deployments]
-// Purpose      : Formats compact human-readable Deployment_Summary lookup display
-//                label: "<First 2 Words of Customer> | <CU Serial> | <OV Serial>"
-//                inside try-catch error protection.
-// Optimization : Single indexed PK lookup on Customers.
-// ==============================================================================
-
 string format_deployment_summary(int customer_id, string cu_serial, string ov_serial)
 {
+    // ==============================================================================
+    // Module Name  : Deployments (Shared Summary Formatter)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Deployments On Validate and handle_swap_devices
+    // File Path    : scripts/functions/format_deployment_summary.deluge
+    // Fields Used  : [Customer_Name, Deployment_Summary]
+    // Cross-Forms  : [Customers, Deployments]
+    // Purpose      : Formats compact human-readable Deployment_Summary lookup display
+    //                label: "<First 2 Words of Customer> | <CU Serial> | <OV Serial>"
+    //                inside try-catch error protection.
+    // Optimization : Single indexed PK lookup on Customers.
+    // ==============================================================================
     summary_str = "";
     try
     {

@@ -1,0 +1,16 @@
+// ==============================================================================
+// Module Name  : Devices (Form Link Name: Devices)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created -> Field Actions -> Bulk_Mode -> On User Input
+// File Path    : scripts/05_devices/form_devices/2_3_Devices_onuserinput_bulk_mode.deluge
+// Fields Used  : [Bulk_Mode]
+// Cross-Forms  : [Bulk_Create_Devices]
+// Purpose      : Redirects immediately to Bulk_Create_Devices when the user checks
+//                Bulk_Mode in Add mode.
+// Optimization : Zero database queries. Direct same-window form switch.
+// ==============================================================================
+
+if(input.ID == null && input.Bulk_Mode == true)
+{
+    openUrl("#Form:Bulk_Create_Devices", "same window");
+}

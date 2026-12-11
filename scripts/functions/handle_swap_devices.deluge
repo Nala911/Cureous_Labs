@@ -1,19 +1,18 @@
-// ==============================================================================
-// Module Name  : Swap Devices (Action Handler Function)
-// Script Type  : Standalone Deluge Function (Namespace: Default)
-// Trigger Hook : Called by Swap_Devices -> Submit -> On Click
-// File Path    : scripts/functions/handle_swap_devices.deluge
-// Fields Used  : [Deployment, Control_Unit, Overlay, Swap_Date, Collected,
-//                 Return_Office, Device_Condition]
-// Cross-Forms  : [Deployments, Devices, Customers]
-// Purpose      : Validates swap inputs, replacement readiness, and double-booking,
-//                preserves billing continuity, closes old deployment, inserts
-//                replacement deployment, and updates Devices inside try-catch.
-// Optimization : Uses batch queries ([ID in out_ids] and [ID in active_ids]).
-// ==============================================================================
-
 string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_date, bool is_collected, int return_office, string device_condition)
 {
+    // ==============================================================================
+    // Module Name  : Swap Devices (Action Handler Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Swap_Devices -> Submit -> On Click
+    // File Path    : scripts/functions/handle_swap_devices.deluge
+    // Fields Used  : [Deployment, Control_Unit, Overlay, Swap_Date, Collected,
+    //                 Return_Office, Device_Condition]
+    // Cross-Forms  : [Deployments, Devices, Customers]
+    // Purpose      : Validates swap inputs, replacement readiness, and double-booking,
+    //                preserves billing continuity, closes old deployment, inserts
+    //                replacement deployment, and updates Devices inside try-catch.
+    // Optimization : Uses batch queries ([ID in out_ids] and [ID in active_ids]).
+    // ==============================================================================
     err_msg = "";
     try
     {
