@@ -20,7 +20,7 @@ list get_pending_deployment_ids(int customer_id, string mode_filter, bool due_on
     {
         today_dt = zoho.currentdate;
         has_cust = (customer_id != null);
-        has_mode = (mode_filter != null && mode_filter != "" && mode_filter != "All");
+        has_mode = (mode_filter == "Pay Per Use" || mode_filter == "Fixed Monthly");
         is_due = (due_only == true);
         
         if(has_cust)

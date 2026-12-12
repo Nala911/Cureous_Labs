@@ -3,51 +3,19 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Action -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge
-// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Validation]
-// Cross-Forms  : [Deployments, Rental_Items]
-// Purpose      : Guards against selecting Zoho Books Draft Invoice mode when
-//                Pay Per Use deployments are selected, and toggles Invoice_Date
-//                vs Invoice_Reference visibility accordingly.
-// Optimization : Delegates validation & summary formatting to get_mark_billed_preview.
+// Fields Used  : [Billing_Action, Invoice_Date, Invoice_Reference]
+// Cross-Forms  : None
+// Purpose      : Keeps Billing_Action anchored to "Mark as Billed" while Zoho
+//                Books Draft Invoice creation is deferred to Phase 2, keeping
+//                Invoice_Date and Invoice_Reference visible.
+// Optimization : Zero database queries.
 // ==============================================================================
 
-sel_ids = list();
-if(input.Deployments != null)
+if(input.Billing_Action != "Mark as Billed")
 {
-    for each d_id in input.Deployments
-    {
-        if(d_id != null)
-        {
-            sel_ids.add(d_id);
-        }
-    }
+    input.Billing_Action = "Mark as Billed";
+    alert "Automatic Zoho Books Draft Invoice creation will be enabled in a future phase. Defaulting to 'Mark as Billed'.";
 }
 
-prev = thisapp.get_mark_billed_preview(sel_ids, input.Billing_Action);
-prev_err = prev.get("_error");
-if(prev_err != null && prev_err != "")
-{
-    alert prev_err;
-}
-else
-{
-    input.Validation = prev.get("summary_text");
-    rec_act = prev.get("recommended_action");
-    if(sel_ids.size() > 0 && input.Billing_Action == "Create Draft Invoice in Zoho Books" && prev.get("allow_books_draft") == "false")
-    {
-        input.Billing_Action = rec_act;
-        hide Invoice_Date;
-        show Invoice_Reference;
-        alert "Zoho Books Draft Invoice creation is supported only when all selected rows are Fixed Monthly. Switched to 'Mark Billed Only'.";
-    }
-    else if(input.Billing_Action == "Create Draft Invoice in Zoho Books")
-    {
-        show Invoice_Date;
-        hide Invoice_Reference;
-    }
-    else
-    {
-        hide Invoice_Date;
-        show Invoice_Reference;
-    }
-}
+show Invoice_Date;
+show Invoice_Reference;

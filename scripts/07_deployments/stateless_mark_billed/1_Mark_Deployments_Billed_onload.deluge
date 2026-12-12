@@ -3,27 +3,36 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Validation, Return_Report]
-// Cross-Forms  : [Deployments, Customers, Rental_Items]
-// Purpose      : Hides Return_Report helper, disables Validation, defaults
-//                Show_Due_Only to true, Invoice_Date to today, and Billing_Mode_Filter
-//                to "All". Populates Customer choices with pending customers,
-//                populates Deployments when Customer is resolved, and refreshes
-//                smart Billing_Action + live Validation preview.
-// Optimization : Uses typed list/map functions; zero loop queries.
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Mark_Billed_From, Mark_Billed_To, Billing_Action, Invoice_Date, Invoice_Reference, Return_Report]
+// Cross-Forms  : [Deployments, Customers]
+// Purpose      : Hides Return_Report helper, defaults Show_Due_Only to true,
+//                Invoice_Date to today, and Billing_Action to "Mark as Billed".
+//                Keeps Billing_Mode_Filter blank unless passed in URL, populates
+//                pending Customers, enables Deployments whenever Customer OR
+//                Billing_Mode_Filter (or multi-customer URL pre-fill) is active,
+//                and shows Mark_Billed_From / To only for single selection.
+// Optimization : Uses typed list/map helpers; single batch pre-fill check.
 // ==============================================================================
 
 hide Return_Report;
-disable Validation;
 input.Invoice_Date = zoho.currentdate;
+show Invoice_Date;
+show Invoice_Reference;
 
-// 1. Default Billing_Mode_Filter and Show_Due_Only (ON by default)
-if(input.Billing_Mode_Filter == null || input.Billing_Mode_Filter == "")
-{
-    input.Billing_Mode_Filter = "All";
-}
+// 1. Always default Billing_Action to "Mark as Billed" & Show_Due_Only to true
+input.Billing_Action = "Mark as Billed";
 input.Show_Due_Only = true;
 is_due = true;
+
+eff_mode = "";
+if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
+{
+    eff_mode = input.Billing_Mode_Filter;
+}
+else
+{
+    input.Billing_Mode_Filter = "";
+}
 
 // 2. Capture URL pre-selected Deployment IDs before clearing UI choices
 pre_ids = list();
@@ -46,23 +55,41 @@ if(cust_ids.size() > 0)
     Customer:ui.add(cust_ids);
 }
 
-// 4. Resolve single common customer from pre-filled URL rows (if applicable)
+// 4. Inspect pre-filled URL rows (single customer vs multi-customer / shared mode)
 resolved_cust_id = input.Customer;
+allow_multi_cust_prefill = false;
+
 if(resolved_cust_id == null && pre_ids.size() > 0)
 {
     common_cust = null;
     multi_cust = false;
+    common_mode = "";
+    multi_mode = false;
     for each p_dep in Deployments[ID in pre_ids]
     {
-        if(p_dep.Next_Billing_From != null && p_dep.Customer != null && !multi_cust)
+        if(p_dep.Next_Billing_From != null && p_dep.Deployment_State != "Demo")
         {
-            if(common_cust == null)
+            if(p_dep.Customer != null && !multi_cust)
             {
-                common_cust = p_dep.Customer;
+                if(common_cust == null)
+                {
+                    common_cust = p_dep.Customer;
+                }
+                else if(common_cust != p_dep.Customer)
+                {
+                    multi_cust = true;
+                }
             }
-            else if(common_cust != p_dep.Customer)
+            if(p_dep.Billing_Mode != null && p_dep.Billing_Mode != "" && !multi_mode)
             {
-                multi_cust = true;
+                if(common_mode == "")
+                {
+                    common_mode = p_dep.Billing_Mode;
+                }
+                else if(common_mode != p_dep.Billing_Mode)
+                {
+                    multi_mode = true;
+                }
             }
         }
     }
@@ -70,7 +97,17 @@ if(resolved_cust_id == null && pre_ids.size() > 0)
     {
         resolved_cust_id = common_cust;
     }
+    else if(multi_cust)
+    {
+        allow_multi_cust_prefill = true;
+        if(!multi_mode && eff_mode == "" && (common_mode == "Pay Per Use" || common_mode == "Fixed Monthly"))
+        {
+            eff_mode = common_mode;
+            input.Billing_Mode_Filter = common_mode;
+        }
+    }
 }
+
 customer_not_pending = false;
 if(resolved_cust_id != null && !cust_ids.contains(resolved_cust_id))
 {
@@ -79,15 +116,15 @@ if(resolved_cust_id != null && !cust_ids.contains(resolved_cust_id))
     input.Customer = null;
 }
 
-// 5. Populate Deployments ONLY when a Customer is selected
+// 5. Enable & populate Deployments whenever Customer OR Billing_Mode_Filter (or multi-customer pre-fill) is active
 clear Deployments;
 kept_ids = list();
-eligible_ids = list();
+is_filter_active = (resolved_cust_id != null || eff_mode != "" || allow_multi_cust_prefill);
 
-if(resolved_cust_id != null)
+if(is_filter_active)
 {
     enable Deployments;
-    eligible_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, input.Billing_Mode_Filter, is_due);
+    eligible_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, is_due);
     if(eligible_ids.size() > 0)
     {
         Deployments:ui.add(eligible_ids);
@@ -100,7 +137,10 @@ if(resolved_cust_id != null)
         }
     }
     input.Deployments = kept_ids;
-    input.Customer = resolved_cust_id;
+    if(resolved_cust_id != null)
+    {
+        input.Customer = resolved_cust_id;
+    }
 }
 else
 {
@@ -108,29 +148,27 @@ else
     disable Deployments;
 }
 
-// 6. Initialize smart Billing_Action, Invoice_Date/Reference visibility, and Validation
-prev = thisapp.get_mark_billed_preview(kept_ids, "");
-prev_err = prev.get("_error");
-if(prev_err != null && prev_err != "")
+// 6. Show custom period dates ONLY when exactly 1 deployment is selected
+if(kept_ids.size() == 1)
 {
-    input.Validation = "Preview error: check alert log.";
-    alert prev_err;
+    single_dep_id = kept_ids.get(0);
+    s_dep = Deployments[ID == single_dep_id];
+    show Mark_Billed_From;
+    show Mark_Billed_To;
+    enable Mark_Billed_From;
+    enable Mark_Billed_To;
+    if(s_dep != null)
+    {
+        input.Mark_Billed_From = s_dep.Next_Billing_From;
+        input.Mark_Billed_To = s_dep.Next_Billing_To;
+    }
 }
 else
 {
-    input.Validation = prev.get("summary_text");
-    rec_act = prev.get("recommended_action");
-    input.Billing_Action = rec_act;
-    if(rec_act == "Create Draft Invoice in Zoho Books")
-    {
-        show Invoice_Date;
-        hide Invoice_Reference;
-    }
-    else
-    {
-        hide Invoice_Date;
-        show Invoice_Reference;
-    }
+    input.Mark_Billed_From = null;
+    input.Mark_Billed_To = null;
+    hide Mark_Billed_From;
+    hide Mark_Billed_To;
 }
 
 // 7. Alert only if zero pending customers exist, pre-filled customer has none, or URL IDs were skipped
@@ -147,6 +185,6 @@ else if(pre_ids.size() > 0)
     skipped_count = pre_ids.size() - kept_ids.size();
     if(skipped_count > 0)
     {
-        alert "Excluded " + skipped_count + " deployment(s) (not due, different customer, or no pending billing period).";
+        alert "Excluded " + skipped_count + " deployment(s) (not due yet, Demo, or already billed — uncheck 'Show Due Only?' if billing a future period).";
     }
 }

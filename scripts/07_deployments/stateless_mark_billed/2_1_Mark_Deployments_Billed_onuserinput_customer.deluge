@@ -3,12 +3,13 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Customer -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Validation]
-// Cross-Forms  : [Deployments, Rental_Items]
-// Purpose      : Enables and populates Deployments choices when a Customer is
-//                selected (or clears and disables when Customer is cleared), then
-//                updates Validation and Billing_Action controls.
-// Optimization : Delegates to typed helper functions; zero loop queries.
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Mark_Billed_From, Mark_Billed_To]
+// Cross-Forms  : [Deployments]
+// Purpose      : Enables and populates Deployments whenever Customer or
+//                Billing_Mode_Filter is active (clears & disables if both are
+//                cleared), and toggles Mark_Billed_From / To for single selections.
+// Optimization : Delegates to typed helper functions; queries single deployment
+//                only when selection count becomes 1.
 // ==============================================================================
 
 sel_list = list();
@@ -22,14 +23,26 @@ if(input.Deployments != null)
         }
     }
 }
+prev_single_id = null;
+if(sel_list.size() == 1)
+{
+    prev_single_id = sel_list.get(0);
+}
+
+eff_mode = "";
+if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
+{
+    eff_mode = input.Billing_Mode_Filter;
+}
+has_filter = (input.Customer != null || eff_mode != "");
 
 clear Deployments;
 kept_ids = list();
 
-if(input.Customer != null)
+if(has_filter)
 {
     is_due = (input.Show_Due_Only == true);
-    eligible_ids = thisapp.get_pending_deployment_ids(input.Customer, input.Billing_Mode_Filter, is_due);
+    eligible_ids = thisapp.get_pending_deployment_ids(input.Customer, eff_mode, is_due);
     enable Deployments;
     if(eligible_ids.size() > 0)
     {
@@ -50,25 +63,27 @@ else
     disable Deployments;
 }
 
-prev = thisapp.get_mark_billed_preview(kept_ids, "");
-prev_err = prev.get("_error");
-if(prev_err != null && prev_err != "")
+if(kept_ids.size() == 1)
 {
-    alert prev_err;
+    single_id = kept_ids.get(0);
+    show Mark_Billed_From;
+    show Mark_Billed_To;
+    enable Mark_Billed_From;
+    enable Mark_Billed_To;
+    if(prev_single_id != single_id || input.Mark_Billed_From == null || input.Mark_Billed_To == null)
+    {
+        s_dep = Deployments[ID == single_id];
+        if(s_dep != null)
+        {
+            input.Mark_Billed_From = s_dep.Next_Billing_From;
+            input.Mark_Billed_To = s_dep.Next_Billing_To;
+        }
+    }
 }
 else
 {
-    input.Validation = prev.get("summary_text");
-    rec_act = prev.get("recommended_action");
-    input.Billing_Action = rec_act;
-    if(rec_act == "Create Draft Invoice in Zoho Books")
-    {
-        show Invoice_Date;
-        hide Invoice_Reference;
-    }
-    else
-    {
-        hide Invoice_Date;
-        show Invoice_Reference;
-    }
+    input.Mark_Billed_From = null;
+    input.Mark_Billed_To = null;
+    hide Mark_Billed_From;
+    hide Mark_Billed_To;
 }

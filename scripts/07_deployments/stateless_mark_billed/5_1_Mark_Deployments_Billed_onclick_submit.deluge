@@ -3,17 +3,17 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge
-// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Invoice_Notes, Return_Report]
-// Cross-Forms  : [Deployments, Billing_Logs, Rental_Items, Customers, Devices]
+// Fields Used  : [Deployments, Billing_Action, Mark_Billed_From, Mark_Billed_To, Invoice_Date, Invoice_Reference, Invoice_Notes, Return_Report]
+// Cross-Forms  : [Deployments, Billing_Logs]
 // Purpose      : Thin UI wrapper calling handle_mark_deployments_billed with
-//                try-catch error protection (Books Draft Invoice creation,
+//                try-catch error protection (custom or default cycle billing,
 //                Billing_Logs audit, cycle advancement). Alerts only on error;
 //                redirects cleanly to #Report:<Return_Report> when set or defaults
-//                to #Report:All_Deployments.
-// Optimization : Delegates batch & Books API processing to standalone function.
+//                to #Report:All_Deployments in full same-window view.
+// Optimization : Delegates batch & ledger processing to standalone function.
 // ==============================================================================
 
-err = thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Invoice_Date, input.Invoice_Reference, input.Invoice_Notes);
+err = thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Mark_Billed_From, input.Mark_Billed_To, input.Invoice_Date, input.Invoice_Reference, input.Invoice_Notes);
 if(err != "")
 {
     alert err;

@@ -233,49 +233,49 @@ To enable fast, interactive operational workflows on active deployments without 
 - **Fields**:
   1. **Customer** `[Lookup -> Customers, displaying Customer_Name]`
      - Field Link Name: `Customer`
-     - Behavior: Optional; filtered on load to customers who currently have at least one Rental or unsettled Idle/Closed deployment with an unbilled period (`Next_Billing_From != null && Deployment_State != "Demo"`), sorted alphabetically. Automatically pre-filled on load if URL-selected rows all belong to a single customer.
+     - Behavior: Optional filter; populated on load with customers who currently have at least one Rental or unsettled Idle/Closed deployment with an unbilled period (`Next_Billing_From != null && Deployment_State != "Demo"`), sorted alphabetically. Automatically pre-filled on load if URL-selected rows share a single customer.
   2. **Billing Mode Filter** `[Dropdown]`
      - Field Link Name: `Billing_Mode_Filter`
-     - Behavior: Defaults to `"All"`; Choices: `"All"`, `"Pay Per Use"`, `"Fixed Monthly"`.
+     - Behavior: Optional filter (`"Pay Per Use"`, `"Fixed Monthly"`); starts blank `-Select-` on load. Selecting Billing Mode alone lists pending deployments of that mode across all customers.
   3. **Show Due Only?** `[Decision Box]`
      - Field Link Name: `Show_Due_Only`
-     - Behavior: Defaults to `true`. When checked, restricts choices to cycles where `Next_Billing_From <= Today`.
-  4. **Deployments** `[Lookup -> Deployments, Multi-Select Checkboxes]`
+     - Behavior: Defaults to `true`. When checked, restricts choices to cycles where `Next_Billing_From <= zoho.currentdate`.
+  4. **Deployments** `[Lookup -> Deployments, Multi-Select]`
      - Field Link Name: `Deployments`
-     - Behavior: Mandatory; empty and disabled until a `Customer` is selected (or resolved from URL pre-fill); dynamically populated via Deluge matching `Next_Billing_From != null && Deployment_State != "Demo"` for the selected `Customer` plus active `Billing_Mode_Filter` and `Show_Due_Only` filters. Multi-Field Display configured in Zoho Creator (`Deployment_Summary | Billing_Mode | Next_Billing_Period | Deployment_State | Invoice_Amount`).
-  5. **Billing Action** `[Dropdown]`
+     - Behavior: Mandatory; empty and disabled until either `Customer` or `Billing_Mode_Filter` is selected (or multi-customer URL IDs are passed on load); dynamically populated via Deluge matching `Next_Billing_From != null && Deployment_State != "Demo"` across active filter criteria. Multi-Field Display configured in Zoho Creator (`Deployment_Summary | Billing_Mode | Next_Billing_Period | Deployment_State | Invoice_Amount`).
+  5. **Mark as Billed From / Mark as Billed To** `[Date]`
+     - Field Link Names: `Mark_Billed_From`, `Mark_Billed_To`
+     - Behavior: Hidden & cleared unless **exactly 1** Deployment is selected. Pre-filled with that deployment's `Next_Billing_From` and `Next_Billing_To` and editable to log a custom billing period (`Mark_Billed_To >= Mark_Billed_From`); hidden for 0 or 2+ selections (multi-select uses each row's default `Next_Billing_Period`).
+  6. **Billing Action** `[Dropdown]`
      - Field Link Name: `Billing_Action`
-     - Behavior: Choices: `"Create Draft Invoice in Zoho Books"`, `"Mark Billed Only (Manual / Pay Per Use)"`. Auto-switched via `get_mark_billed_preview`: picks `"Create Draft Invoice in Zoho Books"` when all selected rows are `"Fixed Monthly"`, and blocks Books draft mode if any `"Pay Per Use"` row is selected.
-  6. **Invoice Date** `[Date]`
+     - Behavior: Always defaults to **`"Mark as Billed"`** (Zoho Books Draft Invoice integration deferred to Phase 2).
+  7. **Invoice Date** `[Date]`
      - Field Link Name: `Invoice_Date`
-     - Behavior: Defaults to `zoho.currentdate`; shown when `Billing_Action == "Create Draft Invoice in Zoho Books"`; sent as the Zoho Books Draft Invoice `date` (Books calculates due date from customer terms).
-  7. **Manual Invoice Reference** `[Single Line]`
+     - Behavior: Defaults to `zoho.currentdate`; always visible under `"Mark as Billed"` and saved as `Billing_Logs.Billed_Date`.
+  8. **Manual Invoice Reference** `[Single Line]`
      - Field Link Name: `Invoice_Reference`
-     - Behavior: Optional; shown when `Billing_Action == "Mark Billed Only (Manual / Pay Per Use)"`; stored as `Billing_Logs.Books_Invoice_Number`.
-  8. **Invoice Notes** `[Multi Line]`
+     - Behavior: Optional; visible under `"Mark as Billed"` and stored as `Billing_Logs.Books_Invoice_Number`.
+  9. **Invoice Notes** `[Multi Line]`
      - Field Link Name: `Invoice_Notes`
-     - Behavior: Optional billing note forwarded to Zoho Books Draft Invoice `notes` and `Billing_Logs.Notes`.
-  9. **Selection Summary** `[Rich Text]`
-     - Field Link Name: `Selection_Summary`
-     - Behavior: Always disabled read-only HTML dashboard populated by `get_mark_billed_preview` showing color-coded billing readiness banners, live Subtotal + 5% GST + Invoice Total, missing `Rental_Item` warnings, and an HTML breakdown table of selected deployments.
+     - Behavior: Optional billing note stored in `Billing_Logs.Notes`.
   10. **Return Report** `[Single Line - Hidden System Helper]`
       - Field Link Name: `Return_Report`
-      - Behavior: Hidden on load; receives `All_Deployments` when opened from a Report Custom Action popup so Submit refreshes the parent report and closes the modal.
+      - Behavior: Hidden on load; receives caller report link name (`All_Deployments`, `All_Customers`, or `All_Billing_Logs`) when opened in full `"same window"` view so Submit redirects cleanly back.
 - **Workflows**:
-  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers`, `get_pending_deployment_ids`, and `get_mark_billed_preview`)
-    - Hides `Return_Report`, disables `Selection_Summary`, defaults `Invoice_Date = zoho.currentdate`, `Billing_Mode_Filter = "All"`, and `Show_Due_Only = true`, populates `Customer` choices with pending customers (auto-filling `Customer` if passed via `?Customer=` or URL pre-fills sharing one customer, or alerting cleanly if that customer currently has zero unbilled periods), keeps `Deployments` empty/disabled until `Customer` is set, and initializes `Selection_Summary` + `Billing_Action` visibility.
+  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers` and `get_pending_deployment_ids`)
+    - Hides `Return_Report`, defaults `Invoice_Date = zoho.currentdate`, `Show_Due_Only = true`, `Billing_Action = "Mark as Billed"`, and clears `Billing_Mode_Filter` (unless passed in URL). Populates `Customer` choices with pending accounts, keeps `Deployments` empty/disabled until `Customer`, `Billing_Mode_Filter`, or multi-customer URL pre-fills are active, and shows/populates `Mark_Billed_From`/`Mark_Billed_To` only when 1 deployment is selected.
   - **On User Input (Customer)**: `scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge`
-    - Re-filters and enables `Deployments` choices when a `Customer` is selected (or clears/disables `Deployments` when cleared), and refreshes `Selection_Summary` + `Billing_Action`.
+    - Enables & refreshes `Deployments` whenever `Customer` or `Billing_Mode_Filter` is active (or disables if both are cleared), and toggles `Mark_Billed_From`/`Mark_Billed_To` by single selection count.
   - **On User Input (Billing Mode Filter)**: `scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge`
-    - Re-filters `Deployments` choices by billing mode when a `Customer` is selected, and refreshes `Selection_Summary` + `Billing_Action`.
+    - Enables & refreshes `Deployments` across selected `Customer` or all customers (when `Customer` is blank) matching `"Pay Per Use"` / `"Fixed Monthly"`, and toggles `Mark_Billed_From`/`Mark_Billed_To`.
   - **On User Input (Show Due Only?)**: `scripts/07_deployments/stateless_mark_billed/2_3_Mark_Deployments_Billed_onuserinput_show_due_only.deluge`
-    - Re-filters `Deployments` choices between all unbilled cycles vs due/past cycles (`Next_Billing_From <= Today`) when a `Customer` is selected, and refreshes `Selection_Summary` + `Billing_Action`.
+    - Re-filters `Deployments` choices between `Next_Billing_From <= zoho.currentdate` vs all pending periods when active filters or URL selections exist, and updates `Mark_Billed_From`/`Mark_Billed_To`.
   - **On User Input (Deployments)**: `scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge`
-    - Calls `get_mark_billed_preview` on checkbox changes to update `Selection_Summary`, auto-switch `Billing_Action`, and toggle `Invoice_Date` vs `Invoice_Reference`.
+    - Reveals, enables, and populates `Mark_Billed_From` and `Mark_Billed_To` when `Deployments` count is `1`; hides and clears both for `0` or `2+` rows.
   - **On User Input (Billing Action)**: `scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge`
-    - Prevents selecting `"Create Draft Invoice in Zoho Books"` when Pay Per Use deployments are checked, refreshes `Selection_Summary`, and toggles `Invoice_Date` vs `Invoice_Reference`.
-  - **On Click of Submit**: `scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge` (delegates to `scripts/functions/handle_mark_deployments_billed.deluge` and `scripts/functions/create_books_draft_invoice.deluge`)
-    - Invokes `thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Invoice_Date, input.Invoice_Reference, input.Invoice_Notes)` inside `try-catch` (`format_error_log`). Validates non-empty periods, `Rental_Item` presence (when creating Books Drafts), and `Billing_Logs` idempotency before mutating any state. When creating Zoho Books Draft Invoices, groups selected `Fixed Monthly` deployments by customer and inserts 1 consolidated Draft Invoice (`status = "draft"`) per Customer via the built-in System Zoho Books connection, records `Billing_Logs` audit entries (with `Books_Invoice_ID`, `Books_Invoice_Number`, and `Books_Invoice_URL`), writes `Last_Billed_Period`, clears `Next_Billing_*` on `"Closed"` / `"Idle"` rows, and advances `Next_Billing_*` via `advance_billing_period` on active `"Rental"` rows. Alerts only on error, and redirects cleanly to `#Report:<Return_Report>` (or `#Report:All_Deployments`).
+    - Keeps `Billing_Action` set to `"Mark as Billed"` and keeps `Invoice_Date` & `Invoice_Reference` visible until Zoho Books Draft Invoice support is activated in Phase 2.
+  - **On Click of Submit**: `scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge` (delegates to `scripts/functions/handle_mark_deployments_billed.deluge`)
+    - Invokes `thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Mark_Billed_From, input.Mark_Billed_To, input.Invoice_Date, input.Invoice_Reference, input.Invoice_Notes)` inside `try-catch` (`format_error_log`). Guards pending periods, custom single-row dates (`Mark_Billed_To >= Mark_Billed_From`), and `Billing_Logs` duplicate/date-overlap idempotency; inserts `Billing_Logs` (`Invoice_Source = "Manual Reference"`); writes `Last_Billed_Period`; and clears `Next_Billing_*` (`Closed`/`Idle`), preserves upcoming cycle (retroactive historical logs), or advances active `"Rental"` cycles (using `Mark_Billed_To + 1 day` when custom-edited forward). Redirects cleanly to `#Report:<Return_Report>` (or `#Report:All_Deployments`) in `"same window"`.
 
 ---
 
