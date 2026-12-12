@@ -63,29 +63,63 @@ if(input.Deployment_State == "Rental")
         cancel submit;
     }
     
+    // Auto-resolve hidden Rental_Item from Billing_Mode + Device Product_Model prior to first billing
+    if(input.Last_Billed_Period == null || input.Last_Billed_Period == "")
+    {
+        pm_id = null;
+        if(input.Control_Unit != null)
+        {
+            cu_id = input.Control_Unit;
+            cu_rec = Devices[ID == cu_id];
+            if(cu_rec != null)
+            {
+                pm_id = cu_rec.Product_Model;
+            }
+        }
+        if(pm_id == null && input.Overlay != null)
+        {
+            ov_id = input.Overlay;
+            ov_rec = Devices[ID == ov_id];
+            if(ov_rec != null)
+            {
+                pm_id = ov_rec.Product_Model;
+            }
+        }
+        if(pm_id != null)
+        {
+            cust_type = "";
+            if(input.Customer != null)
+            {
+                c_id = input.Customer;
+                c_rec = Customers[ID == c_id];
+                if(c_rec != null && c_rec.Customer_Type != null)
+                {
+                    cust_type = c_rec.Customer_Type;
+                }
+            }
+            ri_res = thisapp.resolve_rental_item(input.Billing_Mode, pm_id, cust_type);
+            if(ri_res.containKey("_error"))
+            {
+                alert ri_res.get("_error");
+                cancel submit;
+            }
+            if(ri_res.containKey("id"))
+            {
+                input.Rental_Item = ri_res.get("id");
+                if(input.Billing_Mode == "Fixed Monthly" && input.Rental_Rate == null && ri_res.get("rate") != null && ri_res.get("rate") > 0)
+                {
+                    input.Rental_Rate = ri_res.get("rate");
+                }
+            }
+            else
+            {
+                input.Rental_Item = null;
+            }
+        }
+    }
+    
     if(input.Billing_Mode == "Fixed Monthly")
     {
-        if(input.Rental_Item == null)
-        {
-            alert "Rental Item is mandatory for Fixed Monthly rentals so Zoho Books invoices map to the exact Books service item.";
-            cancel submit;
-        }
-        target_ri_id = input.Rental_Item;
-        ri_rec = Rental_Items[ID == target_ri_id];
-        if(ri_rec == null || ri_rec.Rental_Item_ID == null || ri_rec.Rental_Item_ID.trim() == "")
-        {
-            alert "Invalid Rental Item: Selected Rental Item is missing its Zoho Books Item ID.";
-            cancel submit;
-        }
-        if(ri_rec.Billing_Mode != "Fixed Monthly")
-        {
-            alert "Rental Item Mismatch: '" + ri_rec.Item_Name + "' is configured for '" + ri_rec.Billing_Mode + "', not 'Fixed Monthly'.";
-            cancel submit;
-        }
-        if(input.Rental_Rate == null && ri_rec.Rate != null && ri_rec.Rate > 0)
-        {
-            input.Rental_Rate = ri_rec.Rate;
-        }
         if(input.Rental_Rate == null || input.Rental_Rate <= 0)
         {
             alert "Rental Rate must be greater than 0 for Fixed Monthly rentals.";
@@ -97,16 +131,6 @@ if(input.Deployment_State == "Rental")
     }
     else
     {
-        if(input.Rental_Item != null)
-        {
-            target_ri_id = input.Rental_Item;
-            ri_rec = Rental_Items[ID == target_ri_id];
-            if(ri_rec != null && ri_rec.Billing_Mode != "Pay Per Use")
-            {
-                alert "Rental Item Mismatch: '" + ri_rec.Item_Name + "' is configured for '" + ri_rec.Billing_Mode + "', not 'Pay Per Use'.";
-                cancel submit;
-            }
-        }
         input.Rental_Rate = null;
         input.GST_Amount = null;
         input.Invoice_Amount = null;

@@ -9,8 +9,8 @@
 // Cross-Forms  : [Deployments, Devices, Product_Models, Customers]
 // Purpose      : Thin UI wrapper calling handle_bulk_deploy_devices inside
 //                try-catch error protection. Alerts only on validation/runtime
-//                error; refreshes parent report & closes modal when opened from
-//                a Report Custom Action, or redirects to All_Deployments standalone.
+//                error; redirects back to #Report:<Return_Report> when set, or
+//                defaults to #Report:All_Deployments.
 // Optimization : Delegates all DB inserts and device updates to batch function.
 // ==============================================================================
 
@@ -19,10 +19,9 @@ if(err != "")
 {
     alert err;
 }
-else if(input.Return_Report != null && input.Return_Report != "")
+else if(input.Return_Report != null && input.Return_Report.trim() != "")
 {
-    openUrl("#Script:page.parent.refresh", "parent window");
-    openUrl("#Script:page.close", "same window");
+    openUrl("#Report:" + input.Return_Report.trim(), "same window");
 }
 else
 {

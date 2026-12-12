@@ -7,7 +7,7 @@ void open_billing_from_logs(Billing_Logs selected_logs)
     // File Path    : scripts/09_billing_logs/report_all_billing_logs/5_1_All_Billing_Logs_customaction_open_billing.deluge
     // Fields Used  : [Customer]
     // Cross-Forms  : [Mark_Deployments_Billed]
-    // Purpose      : Launches Mark_Deployments_Billed in a popup modal from
+    // Purpose      : Launches Mark_Deployments_Billed in full same-window view from
     //                All_Billing_Logs with Return_Report=All_Billing_Logs. If selected
     //                logs share a single Customer, pre-fills ?Customer=<ID>.
     // Optimization : Reads directly from selected_logs collection. Zero DB queries.
@@ -34,11 +34,11 @@ void open_billing_from_logs(Billing_Logs selected_logs)
         }
         if(!multi_cust && common_cust != null)
         {
-            openUrl("#Form:Mark_Deployments_Billed?Customer=" + common_cust + "&Return_Report=All_Billing_Logs", "popup window", "height=780px,width=1080px");
+            openUrl("#Form:Mark_Deployments_Billed?Customer=" + common_cust + "&Return_Report=All_Billing_Logs", "same window");
         }
         else
         {
-            openUrl("#Form:Mark_Deployments_Billed?Return_Report=All_Billing_Logs", "popup window", "height=780px,width=1080px");
+            openUrl("#Form:Mark_Deployments_Billed?Return_Report=All_Billing_Logs", "same window");
         }
     }
     catch (e)

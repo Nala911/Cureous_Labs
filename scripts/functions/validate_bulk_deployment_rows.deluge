@@ -33,7 +33,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
         {
             pm_name_map.put(pm.ID, pm.Product_Model_Name);
         }
-        model_cheat_lines = "";
+        model_cheat_html = "";
         for each ri in Rental_Items[Billing_Mode == "Fixed Monthly"] sort by Item_Name asc
         {
             r_val = 0.0;
@@ -43,16 +43,16 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             }
             if(r_val > 0)
             {
-                model_cheat_lines = model_cheat_lines + "\n  - " + ri.Item_Name + " (Rate: Rs. " + r_val.round(2) + "/mo)";
+                model_cheat_html = model_cheat_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#334155;'><b>" + ri.Item_Name + "</b>: Rs. " + r_val.round(2) + "/mo</span>";
             }
             else
             {
-                model_cheat_lines = model_cheat_lines + "\n  - " + ri.Item_Name + " (Rate: Enter manually)";
+                model_cheat_html = model_cheat_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#334155;'><b>" + ri.Item_Name + "</b>: Manual rate</span>";
             }
         }
-        if(model_cheat_lines == "")
+        if(model_cheat_html == "")
         {
-            model_cheat_lines = "\n  (No Fixed Monthly Rental Items onboarded yet)";
+            model_cheat_html = "<span style='font-size:11px;color:#64748b;'>No Fixed Monthly Rental Items onboarded yet.</span>";
         }
         
         // 2. Customer header & idle-device custody hint (only when customer_id is selected)
@@ -84,7 +84,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                     }
                     idle_csv = idle_csv + i_sn;
                 }
-                idle_hint_line = "Idle at Site : Ready stock already with customer: " + idle_csv;
+                idle_hint_line = "Ready stock already with customer: " + idle_csv;
             }
         }
         
@@ -222,7 +222,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             row_errors.add(syn_err);
         }
         row_notes = list();
-        breakdown_lines = list();
+        breakdown_rows_html = "";
         resolved_lines = list();
         seen_serial_rows = map();
         seen_idle_custs = list();
@@ -420,13 +420,13 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             // C. Mixed-Model Pair Notice (Non-blocking safety check)
             if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
             {
-                row_notes.add("Row " + r_no + ": Mixed models (" + cu_pm_name + " CU + " + ov_pm_name + " OV) â€” confirm pairing is intentional.");
+                row_notes.add("Row " + r_no + ": Mixed models (" + cu_pm_name + " CU + " + ov_pm_name + " OV) - confirm pairing is intentional.");
                 r_has_note = true;
             }
             
             // D. Fixed Monthly Rate Validation
             row_rate_val = 0.0;
-            rate_label = "";
+            rate_cell_txt = "-";
             if(needs_rate)
             {
                 clean_rate = rate_str.replaceAll(",", "").replaceAll("Rs.", "").replaceAll("RS.", "").trim();
@@ -434,13 +434,13 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 {
                     row_errors.add("Row " + r_no + ": Monthly Rate is required for Fixed Monthly billing (e.g., '| 8500').");
                     r_ok = false;
-                    rate_label = " | Rate: MISSING";
+                    rate_cell_txt = "<span style='color:#dc2626;font-weight:600;'>Missing</span>";
                 }
                 else if(!isNumber(clean_rate))
                 {
                     row_errors.add("Row " + r_no + ": Invalid Monthly Rate '" + rate_str + "'. Enter a positive number.");
                     r_ok = false;
-                    rate_label = " | Rate: INVALID";
+                    rate_cell_txt = "<span style='color:#dc2626;font-weight:600;'>Invalid</span>";
                 }
                 else
                 {
@@ -449,29 +449,29 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                     {
                         row_errors.add("Row " + r_no + ": Monthly Rate must be greater than 0 (got " + row_rate_val + ").");
                         r_ok = false;
-                        rate_label = " | Rate: <= 0";
+                        rate_cell_txt = "<span style='color:#dc2626;font-weight:600;'>&lt;= 0</span>";
                     }
                     else
                     {
                         row_gst = (row_rate_val * 0.05).round(2);
                         batch_subtotal = batch_subtotal + row_rate_val;
                         batch_gst = batch_gst + row_gst;
-                        rate_label = " | Rs. " + row_rate_val.round(2);
+                        rate_cell_txt = "Rs. " + row_rate_val.round(2);
                     }
                 }
             }
             
-            row_tag = "[OK]";
+            badge_html = "<span style='display:inline-block;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;'>Ready</span>";
             if(!r_ok)
             {
-                row_tag = "[ERR]";
+                badge_html = "<span style='display:inline-block;background:#fee2e2;color:#991b1b;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;'>Fix</span>";
             }
             else
             {
                 valid_count = valid_count + 1;
                 if(r_has_note)
                 {
-                    row_tag = "[NOTE]";
+                    badge_html = "<span style='display:inline-block;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;'>Check</span>";
                 }
                 res_cu_sn = "";
                 if(cu_sn != "" && dev_sn_map.containKey(cu_sn))
@@ -486,12 +486,25 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 resolved_lines.add(cu_id_val + "|" + ov_id_val + "|" + row_rate_val + "|" + res_cu_sn + "|" + res_ov_sn);
             }
             
-            mix_flag = "";
+            mix_tag = "";
             if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
             {
-                mix_flag = " [Mixed Model]";
+                mix_tag = " <span style='color:#b45309;font-size:11px;'>(Mixed)</span>";
             }
-            breakdown_lines.add("  Row " + r_no + " " + row_tag + ": " + cu_desc + "  +  " + ov_desc + rate_label + mix_flag);
+            tr_bg = "#ffffff";
+            if(!r_ok)
+            {
+                tr_bg = "#fff5f5";
+            }
+            row_cells = "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#64748b;'>" + r_no + "</td>";
+            row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;'>" + cu_desc + "</td>";
+            row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;'>" + ov_desc + mix_tag + "</td>";
+            if(needs_rate)
+            {
+                row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;white-space:nowrap;'>" + rate_cell_txt + "</td>";
+            }
+            row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;'>" + badge_html + "</td>";
+            breakdown_rows_html = breakdown_rows_html + "<tr style='background:" + tr_bg + ";'>" + row_cells + "</tr>";
         }
         
         if(seen_idle_custs.size() > 1)
@@ -519,101 +532,107 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
         
         is_ok = (has_rows && row_errors.size() == 0);
         
-        status_banner = "STATUS       : READY TO DEPLOY (" + total_rows + " deployment(s) | Errors: 0)";
+        banner_bg = "#ecfdf5";
+        banner_bd = "#a7f3d0";
+        banner_fg = "#065f46";
+        banner_title = "READY TO DEPLOY";
+        banner_sub = total_rows + " deployment(s) validated with 0 errors.";
         if(!has_rows)
         {
-            status_banner = "STATUS       : WAITING FOR DEVICES (Select Control Units / Overlays above or type rows below)";
+            banner_bg = "#eff6ff";
+            banner_bd = "#bfdbfe";
+            banner_fg = "#1e40af";
+            banner_title = "WAITING FOR DEVICES";
+            banner_sub = "Select Control Units / Overlays or enter rows in Deployment Rows.";
             header_ready = false;
         }
         else if(row_errors.size() > 0)
         {
-            status_banner = "STATUS       : FIX " + row_errors.size() + " ERROR(S) BEFORE SUBMITTING (Rows: " + total_rows + " | Valid: " + valid_count + ")";
+            banner_bg = "#fef2f2";
+            banner_bd = "#fecaca";
+            banner_fg = "#991b1b";
+            banner_title = "FIX " + row_errors.size() + " ISSUE(S) BEFORE SUBMITTING";
+            banner_sub = "Valid rows: " + valid_count + " of " + total_rows + ". Review fixes below.";
             header_ready = false;
         }
-        
-        cycle_label = "-";
-        if(eff_state == "Rental" && eff_mode != "")
+        else if(header_notes.size() > 0)
         {
-            if(next_from != null && next_to != null)
-            {
-                cycle_label = eff_mode + " | Cycle: " + next_from.toString("dd MMM yy") + " - " + next_to.toString("dd MMM yy");
-            }
-            else
-            {
-                cycle_label = eff_mode;
-            }
-        }
-        else if(eff_state == "Demo")
-        {
-            cycle_label = "No Billing (Demo)";
+            banner_bg = "#fffbeb";
+            banner_bd = "#fde68a";
+            banner_fg = "#92400e";
+            banner_title = total_rows + " ROW(S) VALID - COMPLETE REQUIRED FIELDS";
+            banner_sub = "Fill in the remaining header selection(s) before deploying.";
         }
         
-        preview_out = "======================================================================\n";
-        preview_out = preview_out + status_banner + "\n";
-        preview_out = preview_out + "======================================================================\n";
+        preview_out = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;color:#1e293b;line-height:1.45;'>";
+        preview_out = preview_out + "<div style='background:" + banner_bg + ";border:1px solid " + banner_bd + ";color:" + banner_fg + ";border-radius:8px;padding:10px 12px;margin-bottom:8px;'>";
+        preview_out = preview_out + "<div style='font-weight:700;font-size:13px;'>" + banner_title + "</div>";
+        preview_out = preview_out + "<div style='font-size:12px;margin-top:2px;'>" + banner_sub + "</div></div>";
+        
         if(launch_note != null && launch_note.trim() != "")
         {
-            preview_out = preview_out + "Launch Info  : " + launch_note.trim() + "\n";
+            preview_out = preview_out + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:7px 10px;margin-bottom:8px;font-size:12px;'><b>Notice:</b> " + launch_note.trim() + "</div>";
         }
-        preview_out = preview_out + "Customer     : " + cust_label + "\n";
-        preview_out = preview_out + "State / Mode : " + eff_state + " | " + cycle_label + "\n";
-        if(idle_hint_line != "")
+        
+        if(idle_hint_line != "" || (needs_rate && has_rows))
         {
-            preview_out = preview_out + idle_hint_line + "\n";
-        }
-        if(needs_rate && has_rows)
-        {
-            batch_total = batch_subtotal + batch_gst;
-            preview_out = preview_out + "Batch Total  : Subtotal Rs. " + batch_subtotal.round(2) + " + 5% GST Rs. " + batch_gst.round(2) + " = Rs. " + batch_total.round(2) + "\n";
+            preview_out = preview_out + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
+            if(idle_hint_line != "")
+            {
+                preview_out = preview_out + "<div style='color:#0369a1;font-size:11.5px;'><b>Idle at Site:</b> " + idle_hint_line + "</div>";
+            }
+            if(needs_rate && has_rows)
+            {
+                batch_total = batch_subtotal + batch_gst;
+                top_sep = "";
+                if(idle_hint_line != "")
+                {
+                    top_sep = "margin-top:5px;padding-top:5px;border-top:1px solid #e2e8f0;";
+                }
+                preview_out = preview_out + "<div style='" + top_sep + "font-weight:600;color:#0f172a;'>Batch Total: Subtotal Rs. " + batch_subtotal.round(2) + " + 5% GST Rs. " + batch_gst.round(2) + " = <span style='color:#1d4ed8;'>Rs. " + batch_total.round(2) + "</span></div>";
+            }
+            preview_out = preview_out + "</div>";
         }
         
         if(header_notes.size() > 0 && has_rows)
         {
-            preview_out = preview_out + "\nPENDING HEADER FIELDS:\n";
+            preview_out = preview_out + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
+            preview_out = preview_out + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>Missing Required Fields:</div><ul style='margin:0;padding-left:18px;'>";
             for each h_note in header_notes
             {
-                preview_out = preview_out + "  - " + h_note + "\n";
+                preview_out = preview_out + "<li>" + h_note + "</li>";
             }
+            preview_out = preview_out + "</ul></div>";
         }
         
         if(row_errors.size() > 0)
         {
-            preview_out = preview_out + "\nERRORS TO FIX:\n";
-            err_idx = 0;
+            preview_out = preview_out + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
+            preview_out = preview_out + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>How to Fix:</div><ol style='margin:0;padding-left:18px;'>";
             for each e_line in row_errors
             {
-                err_idx = err_idx + 1;
-                preview_out = preview_out + "  " + err_idx + ". " + e_line + "\n";
+                preview_out = preview_out + "<li style='margin-bottom:2px;'>" + e_line + "</li>";
             }
+            preview_out = preview_out + "</ol></div>";
         }
         
         if(row_notes.size() > 0)
         {
-            preview_out = preview_out + "\nPAIRING NOTES (Review):\n";
+            preview_out = preview_out + "<div style='background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
+            preview_out = preview_out + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>Pairing Notes:</div><ul style='margin:0;padding-left:18px;'>";
             for each n_line in row_notes
             {
-                preview_out = preview_out + "  * " + n_line + "\n";
+                preview_out = preview_out + "<li>" + n_line + "</li>";
             }
+            preview_out = preview_out + "</ul></div>";
         }
         
-        if(breakdown_lines.size() > 0)
+        if(needs_rate && row_errors.size() > 0)
         {
-            preview_out = preview_out + "\nPAIR BREAKDOWN (" + breakdown_lines.size() + "):\n";
-            for each b_line in breakdown_lines
-            {
-                preview_out = preview_out + b_line + "\n";
-            }
+            preview_out = preview_out + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;font-size:11.5px;color:#475569;'>";
+            preview_out = preview_out + "<div><b>Reference Rates:</b></div><div style='margin-top:3px;'>" + model_cheat_html + "</div></div>";
         }
-        
-        fmt_tip = "Control_Unit | Overlay";
-        if(needs_rate)
-        {
-            fmt_tip = "Control_Unit | Overlay | Monthly_Rate";
-        }
-        preview_out = preview_out + "\n----------------------------------------------------------------------\n";
-        preview_out = preview_out + "ROW FORMAT TIP: " + fmt_tip + "\n";
-        preview_out = preview_out + "  - Leave Control_Unit or Overlay blank for single-component rows (e.g. 'CU-01 | ' or ' | OV-02').\n";
-        preview_out = preview_out + "FIXED MONTHLY RENTAL ITEMS (REFERENCE RATES):" + model_cheat_lines;
+        preview_out = preview_out + "</div>";
         
         // Build compact alert string for Submit validation failures
         alert_str = "";

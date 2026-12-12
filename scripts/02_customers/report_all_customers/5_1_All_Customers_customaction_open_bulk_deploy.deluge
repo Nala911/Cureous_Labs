@@ -7,9 +7,9 @@ void open_bulk_deploy_for_customer(Customers selected_customer)
     // File Path    : scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge
     // Fields Used  : [ID]
     // Cross-Forms  : [Bulk_Deploy_Devices]
-    // Purpose      : Launches Bulk_Deploy_Devices in a popup modal pre-filled with the
-    //                selected Customer and Return_Report=All_Customers so Submit
-    //                refreshes the Customers view and closes cleanly.
+    // Purpose      : Launches Bulk_Deploy_Devices in full same-window view pre-filled
+    //                with the selected Customer and Return_Report=All_Customers so
+    //                Submit returns cleanly back to Customers.
     // Optimization : Reads directly from selected_customer record. Zero DB queries.
     // ==============================================================================
     cust_id_val = "";
@@ -18,11 +18,11 @@ void open_bulk_deploy_for_customer(Customers selected_customer)
         if(selected_customer != null && selected_customer.ID != null)
         {
             cust_id_val = "" + selected_customer.ID;
-            openUrl("#Form:Bulk_Deploy_Devices?Customer=" + cust_id_val + "&Return_Report=All_Customers", "popup window", "height=780px,width=920px");
+            openUrl("#Form:Bulk_Deploy_Devices?Customer=" + cust_id_val + "&Return_Report=All_Customers", "same window");
         }
         else
         {
-            openUrl("#Form:Bulk_Deploy_Devices?Return_Report=All_Customers", "popup window", "height=780px,width=920px");
+            openUrl("#Form:Bulk_Deploy_Devices?Return_Report=All_Customers", "same window");
         }
     }
     catch (e)

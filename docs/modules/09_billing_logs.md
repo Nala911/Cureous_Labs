@@ -49,4 +49,4 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Bill Next Cycle** | `All_Billing_Logs` -> Multiple Records *(Collection)* | Always | `open_billing_from_logs(Billing_Logs selected_logs)` *(Namespace: `billing_actions`)* | `Mark_Deployments_Billed` | `scripts/07_deployments/stateless_mark_billed/` |
 
-- **Action Function**: `scripts/09_billing_logs/report_all_billing_logs/5_1_All_Billing_Logs_customaction_open_billing.deluge` — Launches `Mark_Deployments_Billed` in a wide popup modal (`Return_Report=All_Billing_Logs`) and automatically pre-fills `?Customer=<ID>` whenever the selected billing logs belong to a single customer.
+- **Action Function**: `scripts/09_billing_logs/report_all_billing_logs/5_1_All_Billing_Logs_customaction_open_billing.deluge` — Launches `Mark_Deployments_Billed` in full `"same window"` view (`Return_Report=All_Billing_Logs`) and automatically pre-fills `?Customer=<ID>` whenever the selected billing logs belong to a single customer.

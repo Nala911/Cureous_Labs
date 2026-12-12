@@ -7,9 +7,8 @@
 // Cross-Forms  : [Devices, Lots, Product_Models, Offices]
 // Purpose      : Thin UI wrapper calling handle_bulk_create_devices. Validates
 //                every row in Device_Rows (or falls back to Serial_Numbers),
-//                alerts exact row/field fixes needed on any error, refreshes
-//                parent report & closes modal when Return_Report is set, or
-//                redirects cleanly to All_Devices standalone.
+//                alerts exact row/field fixes needed on any error, or redirects
+//                cleanly to #Report:<Return_Report> (defaulting to All_Devices).
 // Optimization : Delegates batch validation and atomic insertion to handler.
 // ==============================================================================
 
@@ -18,10 +17,9 @@ if(err != "")
 {
     alert err;
 }
-else if(input.Return_Report != null && input.Return_Report != "")
+else if(input.Return_Report != null && input.Return_Report.trim() != "")
 {
-    openUrl("#Script:page.parent.refresh", "parent window");
-    openUrl("#Script:page.close", "same window");
+    openUrl("#Report:" + input.Return_Report.trim(), "same window");
 }
 else
 {

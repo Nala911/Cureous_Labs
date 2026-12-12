@@ -35,8 +35,7 @@ else
     if(input.Deployment_State == "Rental")
     {
         show Billing_Mode;
-        show Rental_Item;
-        enable Rental_Item;
+        hide Rental_Item;
         has_billed = (input.Last_Billed_Period != null && input.Last_Billed_Period != "");
         if(has_billed)
         {
@@ -69,7 +68,7 @@ else
         {
             show Next_Billing_From;
             show Next_Billing_To;
-            show Next_Billing_Period;
+            hide Next_Billing_Period;
             
             if(!has_billed)
             {
@@ -130,7 +129,7 @@ else
         {
             show Next_Billing_From;
             show Next_Billing_To;
-            show Next_Billing_Period;
+            hide Next_Billing_Period;
             disable Next_Billing_From;
             disable Next_Billing_To;
         }

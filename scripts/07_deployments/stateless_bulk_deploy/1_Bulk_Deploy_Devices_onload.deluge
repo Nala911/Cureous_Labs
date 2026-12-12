@@ -6,13 +6,13 @@
 // Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
 //                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
 //                 Select_Control_Units, Select_Overlays, Deployment_Rows,
-//                 Validation_Preview, Return_Report, Launch_Alert]
+//                 Validation, Return_Report, Launch_Alert]
 // Cross-Forms  : [Devices, Deployments, Product_Models, Customers]
 // Purpose      : Initializes defaults, hides internal helper fields, locks
-//                Validation_Preview & Next_Billing_Period, validates URL pre-filled
+//                Validation & Next_Billing_Period, validates URL pre-filled
 //                CU/OV selections, auto-detects Customer custody if unanimous,
 //                processes Launch_Alert codes, and populates initial paired
-//                Deployment_Rows + live Validation_Preview.
+//                Deployment_Rows + live Validation.
 // Optimization : At most 2 queries for URL pre-fills (only when pre-filled)
 //                plus generate_bulk_deployment_rows batch pass.
 // ==============================================================================
@@ -21,7 +21,7 @@ hide Return_Report;
 hide Launch_Alert;
 
 disable Next_Billing_Period;
-disable Validation_Preview;
+disable Validation;
 
 // 1. Default Start Date & Deployment State
 if(input.Deployment_Start_Date == null)
@@ -39,68 +39,7 @@ if(input.Deployment_State == null || input.Deployment_State == "")
     input.Deployment_State = "Rental";
 }
 
-// 2. Toggle Billing visibility & compute cycle dates if Billing_Mode is already set
-if(input.Deployment_State == "Rental")
-{
-    show Billing_Mode;
-    enable Billing_Mode;
-    if(input.Billing_Mode != null && input.Billing_Mode != "")
-    {
-        show Next_Billing_From;
-        enable Next_Billing_From;
-        show Next_Billing_To;
-        enable Next_Billing_To;
-        show Next_Billing_Period;
-        
-        if(input.Next_Billing_From == null)
-        {
-            if(input.Billing_Mode == "Pay Per Use")
-            {
-                input.Next_Billing_From = zoho.currentdate;
-            }
-            else if(input.Billing_Mode == "Fixed Monthly")
-            {
-                input.Next_Billing_From = input.Deployment_Start_Date;
-            }
-        }
-        if(input.Next_Billing_From != null)
-        {
-            if(input.Next_Billing_To == null)
-            {
-                b_day = input.Next_Billing_From.getDay();
-                cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, b_day);
-                if(cycle.containKey("_error"))
-                {
-                    alert cycle.get("_error");
-                }
-                else if(cycle.containKey("label"))
-                {
-                    input.Next_Billing_To = cycle.get("to");
-                    input.Next_Billing_Period = cycle.get("label");
-                }
-            }
-            else
-            {
-                input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
-            }
-        }
-    }
-    else
-    {
-        hide Next_Billing_From;
-        hide Next_Billing_To;
-        hide Next_Billing_Period;
-    }
-}
-else
-{
-    hide Billing_Mode;
-    hide Next_Billing_From;
-    hide Next_Billing_To;
-    hide Next_Billing_Period;
-}
-
-// 3. Process Launch_Alert passed from Report Custom Actions
+// 2. Process Launch_Alert passed from Report Custom Actions
 launch_note = "";
 if(input.Launch_Alert != null && input.Launch_Alert != "")
 {
@@ -202,7 +141,84 @@ if(pre_ids.size() > 0)
     }
 }
 
-// 5. Generate initial Deployment_Rows & Validation_Preview
+// 5. Auto-default Billing_Mode from Customer_Type (if Rental & Billing_Mode blank), then toggle Billing visibility
+if(input.Deployment_State == "Rental")
+{
+    show Billing_Mode;
+    enable Billing_Mode;
+    if((input.Billing_Mode == null || input.Billing_Mode == "") && input.Customer != null)
+    {
+        pre_cust_id = input.Customer;
+        pre_cust = Customers[ID == pre_cust_id];
+        if(pre_cust != null && pre_cust.Customer_Type != null)
+        {
+            if(pre_cust.Customer_Type == "Business")
+            {
+                input.Billing_Mode = "Pay Per Use";
+            }
+            else if(pre_cust.Customer_Type == "Individual")
+            {
+                input.Billing_Mode = "Fixed Monthly";
+            }
+        }
+    }
+    if(input.Billing_Mode != null && input.Billing_Mode != "")
+    {
+        show Next_Billing_From;
+        enable Next_Billing_From;
+        show Next_Billing_To;
+        enable Next_Billing_To;
+        hide Next_Billing_Period;
+        
+        if(input.Next_Billing_From == null)
+        {
+            if(input.Billing_Mode == "Pay Per Use")
+            {
+                input.Next_Billing_From = zoho.currentdate;
+            }
+            else if(input.Billing_Mode == "Fixed Monthly")
+            {
+                input.Next_Billing_From = input.Deployment_Start_Date;
+            }
+        }
+        if(input.Next_Billing_From != null)
+        {
+            if(input.Next_Billing_To == null)
+            {
+                b_day = input.Next_Billing_From.getDay();
+                cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, b_day);
+                if(cycle.containKey("_error"))
+                {
+                    alert cycle.get("_error");
+                }
+                else if(cycle.containKey("label"))
+                {
+                    input.Next_Billing_To = cycle.get("to");
+                    input.Next_Billing_Period = cycle.get("label");
+                }
+            }
+            else
+            {
+                input.Next_Billing_Period = input.Next_Billing_From.toString("dd MMM yy") + " - " + input.Next_Billing_To.toString("dd MMM yy");
+            }
+        }
+    }
+    else
+    {
+        hide Next_Billing_From;
+        hide Next_Billing_To;
+        hide Next_Billing_Period;
+    }
+}
+else
+{
+    hide Billing_Mode;
+    hide Next_Billing_From;
+    hide Next_Billing_To;
+    hide Next_Billing_Period;
+}
+
+// 6. Generate initial Deployment_Rows & Validation
 gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, launch_note, true);
 input.Deployment_Rows = gen_res.get("rows_text");
-input.Validation_Preview = gen_res.get("preview_text");
+input.Validation = gen_res.get("preview_text");

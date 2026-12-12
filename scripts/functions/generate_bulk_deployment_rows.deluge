@@ -273,57 +273,47 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                 }
             }
             
-            // A. Preserve existing valid pairings & custom rates
+            // A. Preserve existing complete pairs & custom rates; leave half-empty slots open for pairing
             used_cu_sns = map();
             used_ov_sns = map();
+            custom_rate_by_sn = map();
             for each ex_r in existing_rows
             {
                 c_sn = ex_r.get("cu").toString();
                 o_sn = ex_r.get("ov").toString();
                 r_txt = ex_r.get("rate").toString();
                 
-                keep_cu = "";
-                if(c_sn != "" && sel_cu_sn_map.containKey(c_sn) && !used_cu_sns.containKey(c_sn))
+                has_cu = (c_sn != "" && sel_cu_sn_map.containKey(c_sn) && !used_cu_sns.containKey(c_sn));
+                has_ov = (o_sn != "" && sel_ov_sn_map.containKey(o_sn) && !used_ov_sns.containKey(o_sn));
+                
+                if(has_cu && has_ov)
                 {
                     keep_cu = sn_orig_map.get(c_sn);
-                    used_cu_sns.put(c_sn, true);
-                }
-                keep_ov = "";
-                if(o_sn != "" && sel_ov_sn_map.containKey(o_sn) && !used_ov_sns.containKey(o_sn))
-                {
                     keep_ov = sn_orig_map.get(o_sn);
+                    used_cu_sns.put(c_sn, true);
                     used_ov_sns.put(o_sn, true);
-                }
-                
-                if(keep_cu != "" || keep_ov != "")
-                {
+                    
                     if(needs_rate)
                     {
                         if(r_txt == "")
                         {
                             best_r = 0.0;
-                            if(keep_cu != "")
+                            c_pm = sn_pm_map.get(c_sn);
+                            if(c_pm != null && pm_rate_map.containKey(c_pm))
                             {
-                                c_pm = sn_pm_map.get(c_sn);
-                                if(c_pm != null && pm_rate_map.containKey(c_pm))
+                                cr = pm_rate_map.get(c_pm);
+                                if(cr > best_r)
                                 {
-                                    cr = pm_rate_map.get(c_pm);
-                                    if(cr > best_r)
-                                    {
-                                        best_r = cr;
-                                    }
+                                    best_r = cr;
                                 }
                             }
-                            if(keep_ov != "")
+                            o_pm = sn_pm_map.get(o_sn);
+                            if(o_pm != null && pm_rate_map.containKey(o_pm))
                             {
-                                o_pm = sn_pm_map.get(o_sn);
-                                if(o_pm != null && pm_rate_map.containKey(o_pm))
+                                or_val = pm_rate_map.get(o_pm);
+                                if(or_val > best_r)
                                 {
-                                    or_val = pm_rate_map.get(o_pm);
-                                    if(or_val > best_r)
-                                    {
-                                        best_r = or_val;
-                                    }
+                                    best_r = or_val;
                                 }
                             }
                             if(best_r > 0)
@@ -346,6 +336,14 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                     {
                         out_rows.add(keep_cu + " | " + keep_ov);
                     }
+                }
+                else if(has_cu && r_txt != "")
+                {
+                    custom_rate_by_sn.put(c_sn, r_txt);
+                }
+                else if(has_ov && r_txt != "")
+                {
+                    custom_rate_by_sn.put(o_sn, r_txt);
                 }
             }
             
@@ -494,7 +492,15 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                 if(needs_rate)
                 {
                     rate_str_out = "";
-                    if(best_r > 0)
+                    if(cu_key != "" && custom_rate_by_sn.containKey(cu_key))
+                    {
+                        rate_str_out = custom_rate_by_sn.get(cu_key);
+                    }
+                    else if(ov_key != "" && custom_rate_by_sn.containKey(ov_key))
+                    {
+                        rate_str_out = custom_rate_by_sn.get(ov_key);
+                    }
+                    if(rate_str_out == "" && best_r > 0)
                     {
                         rate_dec = best_r.round(2);
                         rate_int = rate_dec.toLong();
@@ -516,12 +522,80 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
             }
         }
         
-        final_rows_text = header_line;
-        if(out_rows.size() > 0)
+        // Format output as aligned tabular columns
+        max_cu_len = 12;
+        max_ov_len = 7;
+        parsed_out = list();
+        for each raw_out in out_rows
         {
-            for each o_line in out_rows
+            p_raw = (raw_out + "|_END_").toList("|");
+            p_cu = p_raw.get(0).trim();
+            p_ov = "";
+            p_rt = "";
+            if(p_raw.size() >= 3)
             {
-                final_rows_text = final_rows_text + "\n" + o_line;
+                p_ov = p_raw.get(1).trim();
+            }
+            if(needs_rate && p_raw.size() >= 4)
+            {
+                p_rt = p_raw.get(2).trim();
+            }
+            if(p_cu.length() > max_cu_len)
+            {
+                max_cu_len = p_cu.length();
+            }
+            if(p_ov.length() > max_ov_len)
+            {
+                max_ov_len = p_ov.length();
+            }
+            row_obj = map();
+            row_obj.put("cu", p_cu);
+            row_obj.put("ov", p_ov);
+            row_obj.put("rt", p_rt);
+            parsed_out.add(row_obj);
+        }
+        
+        sp_pad = "                              ";
+        hdr_cu = "Control_Unit";
+        if(max_cu_len > hdr_cu.length() && (max_cu_len - hdr_cu.length()) <= 30)
+        {
+            hdr_cu = hdr_cu + sp_pad.subString(0, max_cu_len - hdr_cu.length());
+        }
+        hdr_ov = "Overlay";
+        if(max_ov_len > hdr_ov.length() && (max_ov_len - hdr_ov.length()) <= 30)
+        {
+            hdr_ov = hdr_ov + sp_pad.subString(0, max_ov_len - hdr_ov.length());
+        }
+        
+        if(needs_rate)
+        {
+            final_rows_text = hdr_cu + " | " + hdr_ov + " | Monthly_Rate";
+        }
+        else
+        {
+            final_rows_text = hdr_cu + " | " + hdr_ov;
+        }
+        
+        for each pr in parsed_out
+        {
+            c_val = pr.get("cu");
+            o_val = pr.get("ov");
+            r_val = pr.get("rt");
+            if(max_cu_len > c_val.length() && (max_cu_len - c_val.length()) <= 30)
+            {
+                c_val = c_val + sp_pad.subString(0, max_cu_len - c_val.length());
+            }
+            if(max_ov_len > o_val.length() && (max_ov_len - o_val.length()) <= 30)
+            {
+                o_val = o_val + sp_pad.subString(0, max_ov_len - o_val.length());
+            }
+            if(needs_rate)
+            {
+                final_rows_text = final_rows_text + "\n" + c_val + " | " + o_val + " | " + r_val;
+            }
+            else
+            {
+                final_rows_text = final_rows_text + "\n" + c_val + " | " + o_val;
             }
         }
         

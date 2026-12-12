@@ -16,7 +16,8 @@ map get_mark_billed_preview(list deployment_ids, string requested_action)
     result = map();
     result.put("recommended_action", "Create Draft Invoice in Zoho Books");
     result.put("allow_books_draft", "false");
-    result.put("summary_text", "Select one or more deployments above to preview billing totals and invoice details.");
+    empty_html = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:10px 12px;'><b>WAITING FOR SELECTION:</b> Select one or more deployments above to preview billing.</div>";
+    result.put("summary_text", empty_html);
     result.put("_error", "");
     try
     {
@@ -39,7 +40,7 @@ map get_mark_billed_preview(list deployment_ids, string requested_action)
         total_base = 0.0;
         total_gst = 0.0;
         total_inv = 0.0;
-        lines_txt = "";
+        rows_html = "";
         
         for each dep in sel_deps
         {
@@ -58,19 +59,21 @@ map get_mark_billed_preview(list deployment_ids, string requested_action)
             }
         }
         
+        fix_items = list();
         for each dep in sel_deps
         {
-            p_lbl = ifnull(dep.Next_Billing_Period, "");
             if(dep.Billing_Mode == "Fixed Monthly")
             {
                 fixed_count = fixed_count + 1;
                 if(dep.Rental_Item == null)
                 {
                     missing_ri_count = missing_ri_count + 1;
+                    fix_items.add("<b>" + dep.Deployment_Summary + "</b>: Missing Rental Item — open the Deployment and select Billing Mode / Rental Item.");
                 }
                 if(dep.Rental_Rate == null || dep.Rental_Rate <= 0)
                 {
                     missing_rate_count = missing_rate_count + 1;
+                    fix_items.add("<b>" + dep.Deployment_Summary + "</b>: Missing Rental Rate — open the Deployment and enter a valid monthly rate.");
                 }
                 else
                 {
@@ -81,17 +84,10 @@ map get_mark_billed_preview(list deployment_ids, string requested_action)
                     total_gst = total_gst + g_amt;
                     total_inv = total_inv + i_amt;
                 }
-                ri_lbl = "(No Rental Item)";
-                if(dep.Rental_Item != null && ri_name_map.containKey(dep.Rental_Item))
-                {
-                    ri_lbl = ri_name_map.get(dep.Rental_Item).toString();
-                }
-                lines_txt = lines_txt + "\n  - " + dep.Deployment_Summary + " | " + ri_lbl + " | " + p_lbl + " | Rs. " + ifnull(dep.Rental_Rate, 0).round(2);
             }
             else
             {
                 ppu_count = ppu_count + 1;
-                lines_txt = lines_txt + "\n  - " + dep.Deployment_Summary + " | Pay Per Use | " + p_lbl;
             }
         }
         
@@ -114,29 +110,56 @@ map get_mark_billed_preview(list deployment_ids, string requested_action)
             result.put("recommended_action", "Mark Billed Only (Manual / Pay Per Use)");
         }
         
-        hdr = "Selected: " + sel_deps.count() + " deployment(s) (" + fixed_count + " Fixed Monthly, " + ppu_count + " Pay Per Use)";
-        if(fixed_count > 0)
-        {
-            hdr = hdr + "\nFixed Monthly Subtotal: Rs. " + total_base.round(2) + " | 5% GST: Rs. " + total_gst.round(2) + " | Invoice Total: Rs. " + total_inv.round(2);
-        }
+        st_bg = "#eff6ff";
+        st_bd = "#bfdbfe";
+        st_fg = "#1e40af";
+        st_msg = "Pay Per Use uses <b>Mark Billed Only</b> (record external Books Invoice # below if needed).";
         if(ppu_count > 0 && fixed_count > 0)
         {
-            hdr = hdr + "\n[!] Mixed selection includes Pay Per Use: auto-switched to 'Mark Billed Only'. Filter to Fixed Monthly to generate Books Draft Invoices.";
-        }
-        else if(ppu_count > 0)
-        {
-            hdr = hdr + "\n[i] Pay Per Use uses 'Mark Billed Only' (record external Books Invoice # below if needed).";
+            st_bg = "#fffbeb";
+            st_bd = "#fde68a";
+            st_fg = "#92400e";
+            st_msg = "<b>Mixed Selection:</b> Includes Pay Per Use rows, so mode switched to <b>Mark Billed Only</b>. Filter to Fixed Monthly to create Books Draft Invoices.";
         }
         else if(missing_ri_count > 0 || missing_rate_count > 0)
         {
-            hdr = hdr + "\n[!] Action Required for Books Draft: " + missing_ri_count + " missing Rental Item, " + missing_rate_count + " missing Rental Rate.";
+            st_bg = "#fef2f2";
+            st_bd = "#fecaca";
+            st_fg = "#991b1b";
+            st_msg = "<b>Action Required for Books Draft:</b> " + missing_ri_count + " missing Rental Item, " + missing_rate_count + " missing Rental Rate.";
         }
         else if(can_draft)
         {
-            hdr = hdr + "\n[Ready] 1 consolidated Zoho Books Draft Invoice (with all line items & periods) will be created per customer.";
+            st_bg = "#ecfdf5";
+            st_bd = "#a7f3d0";
+            st_fg = "#065f46";
+            st_msg = "<b>Ready:</b> 1 consolidated Zoho Books Draft Invoice (all selected items &amp; periods) will be created per customer.";
         }
         
-        result.put("summary_text", hdr + lines_txt);
+        sum_html = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;color:#1e293b;line-height:1.45;'>";
+        sum_html = sum_html + "<div style='background:" + st_bg + ";border:1px solid " + st_bd + ";color:" + st_fg + ";border-radius:8px;padding:9px 12px;margin-bottom:10px;'>";
+        sum_html = sum_html + "<div style='font-weight:700;margin-bottom:3px;'>Selected: " + sel_deps.count() + " deployment(s) (" + fixed_count + " Fixed Monthly, " + ppu_count + " Pay Per Use)</div>";
+        sum_html = sum_html + "<div style='font-size:12px;'>" + st_msg + "</div></div>";
+        
+        if(fix_items.size() > 0)
+        {
+            sum_html = sum_html + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
+            sum_html = sum_html + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>How to Fix:</div><ol style='margin:0;padding-left:18px;'>";
+            for each f_it in fix_items
+            {
+                sum_html = sum_html + "<li style='margin-bottom:2px;'>" + f_it + "</li>";
+            }
+            sum_html = sum_html + "</ol></div>";
+        }
+        
+        if(fixed_count > 0)
+        {
+            sum_html = sum_html + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;font-weight:600;'>";
+            sum_html = sum_html + "Subtotal: Rs. " + total_base.round(2) + " &nbsp;|&nbsp; 5% GST: Rs. " + total_gst.round(2) + " &nbsp;|&nbsp; <span style='color:#1d4ed8;'>Invoice Total: Rs. " + total_inv.round(2) + "</span></div>";
+        }
+        sum_html = sum_html + "</div>";
+        
+        result.put("summary_text", sum_html);
     }
     catch (e)
     {

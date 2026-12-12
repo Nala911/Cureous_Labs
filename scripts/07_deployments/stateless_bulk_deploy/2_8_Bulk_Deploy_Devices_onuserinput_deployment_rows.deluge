@@ -5,14 +5,14 @@
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/2_8_Bulk_Deploy_Devices_onuserinput_deployment_rows.deluge
 // Fields Used  : [Deployment_Rows, Customer, Deployment_State, Billing_Mode,
 //                 Deployment_Start_Date, Next_Billing_From, Next_Billing_To,
-//                 Validation_Preview]
+//                 Validation]
 // Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
 // Purpose      : Live-validates manually edited Deployment_Rows (custom CU/OV
 //                swaps, direct pasted lines, or negotiated rate overrides) and
-//                refreshes Validation_Preview + Batch Invoice Total without
+//                refreshes Validation + Batch Invoice Total without
 //                overwriting user text.
 // Optimization : Single validator pass via validate_bulk_deployment_rows.
 // ==============================================================================
 
 val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "");
-input.Validation_Preview = val_res.get("preview_text");
+input.Validation = val_res.get("preview_text");

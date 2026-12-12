@@ -5,12 +5,83 @@
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/2_1_Bulk_Deploy_Devices_onuserinput_customer.deluge
 // Fields Used  : [Customer, Deployment_Rows, Deployment_State, Billing_Mode,
 //                 Deployment_Start_Date, Next_Billing_From, Next_Billing_To,
-//                 Validation_Preview]
+//                 Next_Billing_Period, Select_Control_Units, Select_Overlays,
+//                 Validation]
 // Cross-Forms  : [Customers, Devices, Deployments, Product_Models]
-// Purpose      : Refreshes Validation_Preview whenever Customer changes so
-//                idle custody conflicts and site idle-device hints update live.
-// Optimization : Preserves existing Deployment_Rows; runs validator directly.
+// Purpose      : Auto-defaults Billing_Mode from Customers.Customer_Type when
+//                Deployment_State is "Rental" and Billing_Mode is still blank
+//                (protecting any user-edited grid rates), and refreshes
+//                Validation so idle custody conflicts update live.
+// Optimization : Single Customer query only when Billing_Mode is blank.
 // ==============================================================================
 
-val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "");
-input.Validation_Preview = val_res.get("preview_text");
+auto_filled = false;
+if(input.Deployment_State == "Rental" && (input.Billing_Mode == null || input.Billing_Mode == "") && input.Customer != null)
+{
+    c_id = input.Customer;
+    c_rec = Customers[ID == c_id];
+    if(c_rec != null && c_rec.Customer_Type != null)
+    {
+        if(c_rec.Customer_Type == "Business")
+        {
+            input.Billing_Mode = "Pay Per Use";
+        }
+        else if(c_rec.Customer_Type == "Individual")
+        {
+            input.Billing_Mode = "Fixed Monthly";
+        }
+    }
+    
+    if(input.Billing_Mode != null && input.Billing_Mode != "")
+    {
+        auto_filled = true;
+        show Next_Billing_From;
+        enable Next_Billing_From;
+        show Next_Billing_To;
+        enable Next_Billing_To;
+        hide Next_Billing_Period;
+        
+        if(input.Billing_Mode == "Pay Per Use")
+        {
+            input.Next_Billing_From = zoho.currentdate;
+        }
+        else if(input.Billing_Mode == "Fixed Monthly")
+        {
+            if(input.Deployment_Start_Date != null)
+            {
+                input.Next_Billing_From = input.Deployment_Start_Date;
+            }
+            else
+            {
+                input.Next_Billing_From = zoho.currentdate;
+            }
+        }
+        
+        if(input.Next_Billing_From != null)
+        {
+            b_day = input.Next_Billing_From.getDay();
+            cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, b_day);
+            if(cycle.containKey("_error"))
+            {
+                alert cycle.get("_error");
+            }
+            else if(cycle.containKey("label"))
+            {
+                input.Next_Billing_To = cycle.get("to");
+                input.Next_Billing_Period = cycle.get("label");
+            }
+        }
+    }
+}
+
+if(auto_filled)
+{
+    gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "", false);
+    input.Deployment_Rows = gen_res.get("rows_text");
+    input.Validation = gen_res.get("preview_text");
+}
+else
+{
+    val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "");
+    input.Validation = val_res.get("preview_text");
+}

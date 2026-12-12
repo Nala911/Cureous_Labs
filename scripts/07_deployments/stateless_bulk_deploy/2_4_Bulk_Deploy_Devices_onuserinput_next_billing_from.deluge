@@ -5,10 +5,10 @@
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/2_4_Bulk_Deploy_Devices_onuserinput_next_billing_from.deluge
 // Fields Used  : [Next_Billing_From, Next_Billing_To, Next_Billing_Period,
 //                 Billing_Mode, Deployment_Rows, Customer, Deployment_State,
-//                 Deployment_Start_Date, Validation_Preview]
+//                 Deployment_Start_Date, Validation]
 // Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
 // Purpose      : Recomputes Next_Billing_To and Next_Billing_Period when user edits
-//                Next_Billing_From, and updates Validation_Preview cycle header.
+//                Next_Billing_From, and updates Validation cycle header.
 // Optimization : Pure in-memory date calculation + single preview refresh.
 // ==============================================================================
 
@@ -33,4 +33,4 @@ else
 }
 
 val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "");
-input.Validation_Preview = val_res.get("preview_text");
+input.Validation = val_res.get("preview_text");

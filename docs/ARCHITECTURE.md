@@ -79,7 +79,9 @@ The architecture maintains clean boundaries between Zoho Creator (operational ha
 
 - **Zero Wrapper Pages**: Core workflows stay directly inside native Reports (`All_Devices`, `All_Deployments`, `All_Customers`, `All_Billing_Logs`) and primary forms without redundant embedded Page wrappers.
 - **One-Way Decision Box Launchers**: Usual primary forms (`Devices` and `Deployments`) expose a lightweight Add-mode **Decision Box** (`Bulk_Mode`, default `false`; hidden on Edit and popup modals) that switches one-way via `openUrl(..., "same window")` to `Bulk_Create_Devices` and `Bulk_Deploy_Devices`. Target stateless forms stay clean without reverse navigation toggles.
-- **Context-Aware Report Action Bars**:
+- **Two-Tier Window Launch & `Return_Report` Standard**:
+  - **Compact Wizards** (`Update_Device_Stage`, `Update_Device_Custody`, `Close_Deployments`, `Swap_Devices`) open in `"popup window"` and refresh/close via `Return_Report`.
+  - **Heavy / Grid Wizards** (`Bulk_Create_Devices`, `Bulk_Deploy_Devices`, `Mark_Deployments_Billed`) open in full `"same window"` canvas with `?Return_Report=<Report>`, returning cleanly via `#Report:<Return_Report>` on Submit so multi-line grids and live previews never feel cramped in modals.
   - `All_Devices`: `Update Stage`, `Update Custody`, `Deploy Devices` (smart router: `<= 2` ready devices -> `Deployments`, `3+` or `2+ CU/OV` -> `Bulk_Deploy_Devices`).
   - `All_Deployments`: `Bulk Deploy` (single-customer auto-pre-fill), `Close Deployments`, `Swap Devices`, `Mark as Billed`.
   - `All_Customers`: `Bulk Deploy` and `Bill Customer` (pre-fills `?Customer=<ID>`).

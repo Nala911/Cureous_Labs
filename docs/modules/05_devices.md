@@ -204,9 +204,9 @@ To provide high-speed, user-friendly batch processing without relying on Creator
   2. **Device Rows (Editable Table)** `[Multi Line]`
      - Field Link Name: `Device_Rows`
      - Behavior: Editable pipe-separated tabular text (`Serial_Number | Product_Model | Lot | Device_Stage | Current_Office`) auto-populated on `Serial_Numbers` input via `scripts/functions/generate_bulk_device_rows.deluge` (defaulting `Lot` to latest Lot, `Device_Stage` to `"0 - Mfg Not Yet Started"`, and `Current_Office` to `"Bangalore Office"`). Users can edit any row's model, lot, stage, office, or serial directly before submitting, and `On User Input` live-refreshes `Reference_Guide`.
-  3. **Reference Guide** `[Multi Line]`
+  3. **Reference Guide** `[Rich Text]`
      - Field Link Name: `Reference_Guide`
-     - Behavior: Disabled read-only context box populated cleanly with bulleted sections for Live Validation Status plus valid `Lots`, `Product_Models`, `Offices`, and grouped `Device_Stage` names (`Shared`, `Control Unit Only`, `Overlay Only`). Updated live on both `Serial_Numbers` and `Device_Rows` user input via `scripts/functions/validate_bulk_device_rows.deluge`.
+     - Behavior: Disabled read-only HTML dashboard populated cleanly with color-coded validation banners, numbered row fixes, and copyable pill chips for `Lots`, `Product_Models`, `Offices`, and grouped `Device_Stage` names (`Shared`, `Control Unit Only`, `Overlay Only`). Updated live on both `Serial_Numbers` and `Device_Rows` user input via `scripts/functions/validate_bulk_device_rows.deluge`.
   4. **Return Report** `[Single Line - Hidden System Helper]`
      - Field Link Name: `Return_Report`
      - Behavior: Hidden on load; optionally receives parent report link name when launched as a popup so Submit refreshes parent & closes cleanly.
@@ -218,7 +218,7 @@ To provide high-speed, user-friendly batch processing without relying on Creator
   - **On User Input (Device Rows)**: `scripts/05_devices/stateless_bulk_create/2_2_Bulk_Create_Devices_onuserinput_device_rows.deluge`
     - Calls `scripts/functions/validate_bulk_device_rows.deluge` to re-validate edited `Device_Rows` in real time and immediately refresh `Reference_Guide` so corrected errors clear and new row mistakes are flagged before submission.
   - **On Click of Submit**: `scripts/05_devices/stateless_bulk_create/5_1_Bulk_Create_Devices_onclick_submit.deluge` (delegates to `scripts/functions/handle_bulk_create_devices.deluge`)
-    - Thin wrapper invokes `thisapp.handle_bulk_create_devices(input.Device_Rows, input.Serial_Numbers)` inside `try-catch`. Reuses `validate_bulk_device_rows` for strict per-row validation (with automatic `Serial_Numbers` fallback if submitted before blur), alerts exact row/field fixes needed on any error, inserts all `Devices` records with `Device_State = "Available in Stock"` once 100% pass, and refreshes parent & closes modal (when `Return_Report` is set) or redirects to `All_Devices`.
+    - Thin wrapper invokes `thisapp.handle_bulk_create_devices(input.Device_Rows, input.Serial_Numbers)` inside `try-catch`. Reuses `validate_bulk_device_rows` for strict per-row validation (with automatic `Serial_Numbers` fallback if submitted before blur), alerts exact row/field fixes needed on any error, inserts all `Devices` records with `Device_State = "Available in Stock"` once 100% pass, and redirects cleanly to `#Report:<Return_Report>` (or `#Report:All_Devices` if unset).
 
 ### D. Report Custom Action Integration on `All_Devices`
 - **Action 1**: `Update Stage` -> Collects selected device IDs and opens `Update_Device_Stage` in a pop-up window (`Select_Devices` and `Return_Report=All_Devices`); exclusions are alerted inside `On Load` (zero `alert` statements in Report Custom Actions).
@@ -227,6 +227,6 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 - **Action 2**: `Update Custody` -> Collects selected device IDs and opens `Update_Device_Custody` in a pop-up window (`Select_Devices` and `Return_Report=All_Devices`); exclusions are alerted inside `On Load`.
   - **Function File**: `scripts/05_devices/report_all_devices/5_2_All_Devices_customaction_open_update_custody.deluge`
   - **Function Signature**: `void open_update_custody(Devices selected_devices)`
-- **Action 3**: `Deploy Devices` -> Smart router: for 1 or 2 ready devices (at most 1 Control Unit and 1 Overlay), opens `Deployments` in a pre-filled popup window (`Control_Unit`, `Overlay`, `Customer`, and `Return_Report=All_Devices`); for `3+` selected devices (or `2+` Control Units / `2+` Overlays), automatically routes to `Bulk_Deploy_Devices` with ready `Select_Control_Units`, `Select_Overlays`, detected `Customer`, `Return_Report=All_Devices`, and any exclusion alerts (`Launch_Alert`).
+- **Action 3**: `Deploy Devices` -> Smart router: for 1 or 2 ready devices (at most 1 Control Unit and 1 Overlay), opens `Deployments` in a pre-filled popup window (`Control_Unit`, `Overlay`, `Customer`, and `Return_Report=All_Devices`); for `3+` selected devices (or `2+` Control Units / `2+` Overlays), opens `Bulk_Deploy_Devices` in full `"same window"` view with ready `Select_Control_Units`, `Select_Overlays`, detected `Customer`, `Return_Report=All_Devices`, and any exclusion alerts (`Launch_Alert`).
   - **Function File**: `scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge`
   - **Function Signature**: `void open_deploy_devices(Devices selected_devices)`

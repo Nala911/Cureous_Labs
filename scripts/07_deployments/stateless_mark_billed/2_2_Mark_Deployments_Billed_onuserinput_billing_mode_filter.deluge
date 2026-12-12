@@ -3,11 +3,11 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Mode_Filter -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Selection_Summary]
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Validation]
 // Cross-Forms  : [Deployments, Rental_Items]
 // Purpose      : Refreshes Deployments multi-select choices by Billing Mode
 //                ("All", "Pay Per Use", "Fixed Monthly") and updates smart
-//                Selection_Summary + Billing_Action controls.
+//                Validation + Billing_Action controls.
 // Optimization : Delegates to typed helper functions; zero loop queries.
 // ==============================================================================
 
@@ -58,7 +58,7 @@ if(prev_err != null && prev_err != "")
 }
 else
 {
-    input.Selection_Summary = prev.get("summary_text");
+    input.Validation = prev.get("summary_text");
     rec_act = prev.get("recommended_action");
     input.Billing_Action = rec_act;
     if(rec_act == "Create Draft Invoice in Zoho Books")

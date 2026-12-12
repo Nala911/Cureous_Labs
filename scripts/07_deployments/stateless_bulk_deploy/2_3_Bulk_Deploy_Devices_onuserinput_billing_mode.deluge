@@ -6,7 +6,7 @@
 // Fields Used  : [Deployment_State, Billing_Mode, Deployment_Start_Date,
 //                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
 //                 Select_Control_Units, Select_Overlays, Deployment_Rows,
-//                 Customer, Validation_Preview]
+//                 Customer, Validation]
 // Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
 // Purpose      : Defaults Next_Billing_From/To/Period for the selected Billing_Mode
 //                and switches Deployment_Rows between 2 columns (Pay Per Use) and
@@ -20,7 +20,7 @@ if(input.Deployment_State == "Rental" && input.Billing_Mode != null && input.Bil
     enable Next_Billing_From;
     show Next_Billing_To;
     enable Next_Billing_To;
-    show Next_Billing_Period;
+    hide Next_Billing_Period;
     
     if(input.Billing_Mode == "Pay Per Use")
     {
@@ -65,4 +65,4 @@ else
 
 gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "", false);
 input.Deployment_Rows = gen_res.get("rows_text");
-input.Validation_Preview = gen_res.get("preview_text");
+input.Validation = gen_res.get("preview_text");

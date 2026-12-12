@@ -25,6 +25,7 @@ This document defines the permanent collaboration protocol, design standards, De
      - `docs/ARCHITECTURE.md`: System overview, product lifecycles, Books integration, and roles.
      - `docs/DATA_DICTIONARY.md`: **The Master Dependency Matrix**. Maps every field, link name, type, and cross-module reference. Checked and updated on every schema or workflow change.
      - `docs/modules/<xx_module>.md`: Dedicated specification file for each individual module.
+     - `docs/PENDING_SYNC.md`: **The Zoho Creator Sync Queue**. Tracks all local script/schema changes not yet applied in Zoho Creator, ordered by deployment dependency.
    - **NO inline Deluge script blocks in module plan files.** All business logic must be stated in **plain English** and reference the exact file path of the corresponding script in `scripts/`.
    - **NO premature Reports, Views, or UI designs in plan files.** Deferred until forms, relationships, and workflows are completely built and tested.
    - When schemas or workflows change during iterative discussion, the module file and `DATA_DICTIONARY.md` are immediately refactored to remain 100% accurate.
@@ -71,6 +72,12 @@ scripts/
   2. **Single Record / Detail View** *(1 row)*: Record-specific actions with condition guards (e.g., `Swap Device`, `Close Deployment` when `State != "Returned"`).
   3. **Multiple Records** *(Checkbox selection)*: Batch updates across selected rows (e.g., `Update Stage`, `Update Custody`).
 - **One-Way Decision Box Launcher Standard**: Standalone stateless forms that do not rely on report row selection (e.g., `Bulk_Create_Devices`, standalone `Bulk_Deploy_Devices`) are launched one-way from the relevant usual primary form (`Devices`, `Deployments`) using a **Decision Box** (`Bulk_Mode`, default `false`, shown only in standalone Add mode). Never add reverse navigation toggles inside the target stateless forms.
+- **Two-Tier Window Mode & `Return_Report` Redirect Standard**:
+  - **Compact Quick Modals** *(<= 6 fields, no multi-line preview/grid tables; e.g., `Update_Device_Stage`, `Update_Device_Custody`, `Close_Deployments`, `Swap_Devices`)*: Launch in `"popup window"` and close via `page.parent.refresh` + `page.close` when `Return_Report` is set.
+  - **Heavy / Multi-Line Grid Wizards** *(> 6 fields or multi-line input/preview boxes; e.g., `Bulk_Create_Devices`, `Bulk_Deploy_Devices`, `Mark_Deployments_Billed`, and all future bulk/table stateless forms)*: Always launch in `"same window"` (full viewport width/height) passing `?Return_Report=<Caller_Report_Link_Name>`. On Submit, check `input.Return_Report` and redirect cleanly back to `openUrl("#Report:" + input.Return_Report.trim(), "same window");` (falling back to the module's default report).
+- **Rich Text HTML Preview & 2-Column Workspace Standard**:
+  - For iterative edit + preview stateless forms (e.g., `Bulk_Deploy_Devices`, `Bulk_Create_Devices`, `Mark_Deployments_Billed`, and all future batch wizards), make the live preview field a **Read-Only / Disabled `Rich Text`** field (never a grey plain `Multi Line` textarea) populated with clean HTML status banners (Green = Ready, Red = Fix Needed, Amber = Pending Fields, Blue = Waiting), numbered fix checklists, and structured `<table>` / chip breakdowns. Keep `error_alert` / `_error` strings plain text for browser `alert()`.
+  - Arrange header inputs in compact 2-column sections (with primary entity selectors like `Customer` at top-left) and place editable input grids (`Deployment_Rows` / `Device_Rows`) side-by-side with their `Rich Text` preview in a 2-column full-width workspace.
 
 ### Standardized Documentation Tracking for Stateless Forms
 - **Module Doc Action Map (`docs/modules/<xx_module>.md`)**: Every multi-form module doc must maintain a **Stateless Wizards & Action Buttons Table** at the top of its Stateless Utilities / Action Buttons section using these exact columns:
@@ -239,3 +246,22 @@ Antigravity must mentally and statically verify every script against this 8-poin
 | 6 | **Comment Format** | Single-line `//` comments only. |
 | 7 | **Schema Link Parity** | 100% match with verified Link Names in `DATA_DICTIONARY.md`. |
 | 8 | **Auto-Number / Formula Field Guard** | Never call `show`, `hide`, `disable`, or `enable` on Auto-Number or Formula fields (`'<action>' function cannot be applied`). |
+
+---
+
+## 7. Zoho Creator Sync Queue Protocol (`docs/PENDING_SYNC.md`)
+
+Because local `.deluge` and documentation edits must be manually applied inside Zoho Creator (Form Builder / Application IDE / Workflows), Antigravity must automatically maintain `docs/PENDING_SYNC.md` across every refactor or bugfix turn:
+
+1. **Always Update on Change**:
+   - Whenever any `.deluge` file, Form Builder field/property, Lookup Display Field, Report Custom Action, or Schedule is created, modified, or removed, update `docs/PENDING_SYNC.md` in the same turn (and update its top `> **Status:**` line to indicate pending items).
+2. **Smart Deduplication (Merge In-Place)**:
+   - Never stack duplicate entries for the same file or field across multiple iterative fixes. If an entry for that script/field already exists in `docs/PENDING_SYNC.md`, update its checklist entry in-place so the user only pastes the final version once.
+3. **Strict 4-Stage Point-Wise Dependency Order**:
+   - Always group items as clean point-wise (`- [ ] ...`) checklists under these exact 4 sections so nothing fails to compile in Zoho Creator (no Section 5 test checklists and no verbose explanations):
+     1. **Form Builder & Schema Changes** *(concise point-wise items: Form, Field, Type/Action)*
+     2. **Standalone Functions** *(concise point-wise items: Function Name, Namespace, Return Type, ordered Arguments, and clickable `.deluge` link)*
+     3. **Form & Stateless Workflows** *(ONLY the clickable `.deluge` filename point-wise — the filename itself identifies the Form, Trigger, and Field)*
+     4. **Report Custom Actions & Schedules** *(concise point-wise items: Report/Schedule name, placement/condition, Function & Namespace, and clickable `.deluge` link)*
+4. **Clearing Completed Items**:
+   - Never delete `docs/PENDING_SYNC.md`. When the user confirms they have implemented the changes in Zoho Creator (full or partial), remove only the confirmed items and reset any empty section back to `*No pending ...*` (and reset `> **Status:** All synced — no pending changes.` when all sections are clear).

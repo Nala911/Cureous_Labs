@@ -3,18 +3,18 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Selection_Summary, Return_Report]
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Validation, Return_Report]
 // Cross-Forms  : [Deployments, Customers, Rental_Items]
-// Purpose      : Hides Return_Report helper, disables Selection_Summary, defaults
+// Purpose      : Hides Return_Report helper, disables Validation, defaults
 //                Show_Due_Only to true, Invoice_Date to today, and Billing_Mode_Filter
 //                to "All". Populates Customer choices with pending customers,
 //                populates Deployments when Customer is resolved, and refreshes
-//                smart Billing_Action + live Selection_Summary preview.
+//                smart Billing_Action + live Validation preview.
 // Optimization : Uses typed list/map functions; zero loop queries.
 // ==============================================================================
 
 hide Return_Report;
-disable Selection_Summary;
+disable Validation;
 input.Invoice_Date = zoho.currentdate;
 
 // 1. Default Billing_Mode_Filter and Show_Due_Only (ON by default)
@@ -108,17 +108,17 @@ else
     disable Deployments;
 }
 
-// 6. Initialize smart Billing_Action, Invoice_Date/Reference visibility, and Selection_Summary
+// 6. Initialize smart Billing_Action, Invoice_Date/Reference visibility, and Validation
 prev = thisapp.get_mark_billed_preview(kept_ids, "");
 prev_err = prev.get("_error");
 if(prev_err != null && prev_err != "")
 {
-    input.Selection_Summary = "Preview error: check alert log.";
+    input.Validation = "Preview error: check alert log.";
     alert prev_err;
 }
 else
 {
-    input.Selection_Summary = prev.get("summary_text");
+    input.Validation = prev.get("summary_text");
     rec_act = prev.get("recommended_action");
     input.Billing_Action = rec_act;
     if(rec_act == "Create Draft Invoice in Zoho Books")

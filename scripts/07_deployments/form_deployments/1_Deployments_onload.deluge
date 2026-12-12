@@ -21,6 +21,7 @@ hide Deployment_Summary;
 hide Previous_Deployment;
 disable Previous_Deployment;
 hide Billing_Day;
+hide Rental_Item;
 hide Return_Report;
 hide Launch_Alert;
 
@@ -114,32 +115,25 @@ if(input.ID == null)
         input.Deployment_State = "Rental";
     }
     
-    // Toggle Rental_Item and Fixed Monthly rate fields
-    if(input.Deployment_State == "Rental")
+    // Auto-default Billing_Mode from Customer_Type when Customer is pre-filled and Billing_Mode is blank
+    if(input.Deployment_State == "Rental" && (input.Billing_Mode == null || input.Billing_Mode == "") && input.Customer != null)
     {
-        show Rental_Item;
-        enable Rental_Item;
-        if(input.Billing_Mode != null && input.Billing_Mode != "")
+        pre_cust_id = input.Customer;
+        pre_cust = Customers[ID == pre_cust_id];
+        if(pre_cust != null && pre_cust.Customer_Type != null)
         {
-            pre_ri = input.Rental_Item;
-            target_bm = input.Billing_Mode;
-            ri_ids = Rental_Items[Billing_Mode == target_bm].ID.getAll();
-            clear Rental_Item;
-            if(ri_ids.size() > 0)
+            if(pre_cust.Customer_Type == "Business")
             {
-                Rental_Item:ui.add(ri_ids);
+                input.Billing_Mode = "Pay Per Use";
             }
-            if(pre_ri != null && ri_ids.contains(pre_ri))
+            else if(pre_cust.Customer_Type == "Individual")
             {
-                input.Rental_Item = pre_ri;
+                input.Billing_Mode = "Fixed Monthly";
             }
         }
     }
-    else
-    {
-        hide Rental_Item;
-    }
     
+    // Toggle Fixed Monthly rate fields (Rental_Item stays hidden and is auto-resolved from Billing_Mode)
     if(input.Deployment_State == "Rental" && input.Billing_Mode == "Fixed Monthly")
     {
         show Rental_Rate;
@@ -161,7 +155,7 @@ if(input.ID == null)
         enable Next_Billing_From;
         show Next_Billing_To;
         enable Next_Billing_To;
-        show Next_Billing_Period;
+        hide Next_Billing_Period;
         
         if(input.Next_Billing_From == null)
         {
@@ -281,12 +275,10 @@ else
         if(input.Billing_Mode != null && input.Billing_Mode != "")
         {
             show Billing_Mode;
-            show Rental_Item;
         }
         else
         {
             hide Billing_Mode;
-            hide Rental_Item;
         }
         
         if(input.Billing_Mode == "Fixed Monthly")
@@ -322,7 +314,7 @@ else
         
         if(input.Next_Billing_Period != null && input.Next_Billing_Period != "")
         {
-            show Next_Billing_Period;
+            hide Next_Billing_Period;
         }
         else
         {
@@ -386,8 +378,6 @@ else
         if(current_state == "Rental")
         {
             show Billing_Mode;
-            show Rental_Item;
-            enable Rental_Item;
             if(has_billed)
             {
                 disable Billing_Mode;
@@ -403,21 +393,9 @@ else
             
             if(input.Billing_Mode != null && input.Billing_Mode != "")
             {
-                pre_ri = input.Rental_Item;
-                target_bm = input.Billing_Mode;
-                ri_ids = Rental_Items[Billing_Mode == target_bm].ID.getAll();
-                clear Rental_Item;
-                if(ri_ids.size() > 0)
-                {
-                    Rental_Item:ui.add(ri_ids);
-                }
-                if(pre_ri != null && ri_ids.contains(pre_ri))
-                {
-                    input.Rental_Item = pre_ri;
-                }
                 show Next_Billing_From;
                 show Next_Billing_To;
-                show Next_Billing_Period;
+                hide Next_Billing_Period;
             }
             else
             {
@@ -443,7 +421,6 @@ else
         else
         {
             hide Billing_Mode;
-            hide Rental_Item;
             hide Rental_Rate;
             hide GST_Amount;
             hide Invoice_Amount;
@@ -451,7 +428,7 @@ else
             {
                 show Next_Billing_From;
                 show Next_Billing_To;
-                show Next_Billing_Period;
+                hide Next_Billing_Period;
                 disable Next_Billing_From;
                 disable Next_Billing_To;
             }

@@ -27,14 +27,14 @@ void open_mark_deployments_billed(Deployments selected_deployments)
             }
         }
         
-        // 2. Open Mark_Deployments_Billed (wide modal for horizontal preview table)
+        // 2. Open Mark_Deployments_Billed in full same-window canvas for table preview
         if(pending_ids.size() == 0)
         {
-            openUrl("#Form:Mark_Deployments_Billed?Return_Report=All_Deployments", "popup window", "height=780px,width=1080px");
+            openUrl("#Form:Mark_Deployments_Billed?Return_Report=All_Deployments", "same window");
         }
         else
         {
-            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + pending_ids + "&Return_Report=All_Deployments", "popup window", "height=780px,width=1080px");
+            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + pending_ids + "&Return_Report=All_Deployments", "same window");
         }
     }
     catch (e)

@@ -100,13 +100,99 @@ string handle_bulk_deploy_devices(int customer_id, date start_date, string deplo
             return "No valid rows found to deploy.";
         }
         
-        // 3. Pre-compute customer short prefix once (saves N queries during insert loop)
+        // 3. Pre-compute customer short prefix, Customer_Type, and Rental_Items lookup map once
         cust_prefix = thisapp.format_deployment_summary(customer_id, "", "");
+        is_fixed = (deployment_state == "Rental" && eff_mode == "Fixed Monthly");
+        is_rental = (deployment_state == "Rental");
+        
+        dev_pm_map = map();
+        pm_ri_map = map();
+        if(is_rental)
+        {
+            cust_type = "";
+            c_rec = Customers[ID == customer_id];
+            if(c_rec != null && c_rec.Customer_Type != null)
+            {
+                cust_type = c_rec.Customer_Type.trim();
+            }
+            
+            batch_dev_ids = list();
+            for each pre_line in resolved_csv.toList("\n")
+            {
+                if(pre_line.trim() != "")
+                {
+                    p_cols = (pre_line + "|_END_").toList("|");
+                    if(p_cols.size() >= 6)
+                    {
+                        c_str = p_cols.get(0).toString().trim();
+                        o_str = p_cols.get(1).toString().trim();
+                        if(c_str != "" && c_str != "0")
+                        {
+                            c_num = c_str.toLong();
+                            if(!batch_dev_ids.contains(c_num))
+                            {
+                                batch_dev_ids.add(c_num);
+                            }
+                        }
+                        if(o_str != "" && o_str != "0")
+                        {
+                            o_num = o_str.toLong();
+                            if(!batch_dev_ids.contains(o_num))
+                            {
+                                batch_dev_ids.add(o_num);
+                            }
+                        }
+                    }
+                }
+            }
+            if(batch_dev_ids.size() > 0)
+            {
+                for each bd in Devices[ID in batch_dev_ids]
+                {
+                    if(bd.Product_Model != null)
+                    {
+                        dev_pm_map.put(bd.ID, bd.Product_Model);
+                    }
+                }
+            }
+            
+            pm_score_map = map();
+            for each ri in Rental_Items[Billing_Mode == eff_mode]
+            {
+                if(ri.Product_Model != null && ri.Rental_Item_ID != null && ri.Rental_Item_ID.trim() != "")
+                {
+                    sc = 1;
+                    nm_up = "";
+                    if(ri.Item_Name != null)
+                    {
+                        nm_up = ri.Item_Name.toUpperCase();
+                    }
+                    if(cust_type == "Individual")
+                    {
+                        if(nm_up.contains("HOME")) { sc = 3; }
+                        else if(!nm_up.contains("HOSPITAL")) { sc = 2; }
+                    }
+                    else if(cust_type == "Business")
+                    {
+                        if(nm_up.contains("HOSPITAL")) { sc = 3; }
+                        else if(!nm_up.contains("HOME")) { sc = 2; }
+                    }
+                    prev_sc = -1;
+                    if(pm_score_map.containKey(ri.Product_Model))
+                    {
+                        prev_sc = pm_score_map.get(ri.Product_Model);
+                    }
+                    if(sc > prev_sc)
+                    {
+                        pm_score_map.put(ri.Product_Model, sc);
+                        pm_ri_map.put(ri.Product_Model, ri.ID);
+                    }
+                }
+            }
+        }
         
         // 4. Insert Deployments & collect affected Device IDs for 1 batched sync
         all_dev_ids = list();
-        is_fixed = (deployment_state == "Rental" && eff_mode == "Fixed Monthly");
-        is_rental = (deployment_state == "Rental");
         
         for each r_line in resolved_csv.toList("\n")
         {
@@ -165,6 +251,24 @@ string handle_bulk_deploy_devices(int customer_id, date start_date, string deplo
                         }
                     }
                     
+                    row_ri_id = null;
+                    if(is_rental)
+                    {
+                        row_pm_id = null;
+                        if(cu_id_val != null && dev_pm_map.containKey(cu_id_val))
+                        {
+                            row_pm_id = dev_pm_map.get(cu_id_val);
+                        }
+                        else if(ov_id_val != null && dev_pm_map.containKey(ov_id_val))
+                        {
+                            row_pm_id = dev_pm_map.get(ov_id_val);
+                        }
+                        if(row_pm_id != null && pm_ri_map.containKey(row_pm_id))
+                        {
+                            row_ri_id = pm_ri_map.get(row_pm_id);
+                        }
+                    }
+                    
                     if(is_fixed)
                     {
                         r_rate = rate_str.toDecimal();
@@ -179,6 +283,7 @@ string handle_bulk_deploy_devices(int customer_id, date start_date, string deplo
                             Deployment_State = "Rental"
                             Deployment_Summary = dep_sum
                             Billing_Mode = "Fixed Monthly"
+                            Rental_Item = row_ri_id
                             Rental_Rate = r_rate
                             GST_Amount = r_gst
                             Invoice_Amount = r_inv
@@ -199,6 +304,7 @@ string handle_bulk_deploy_devices(int customer_id, date start_date, string deplo
                             Deployment_State = "Rental"
                             Deployment_Summary = dep_sum
                             Billing_Mode = "Pay Per Use"
+                            Rental_Item = row_ri_id
                             Rental_Rate = null
                             GST_Amount = null
                             Invoice_Amount = null

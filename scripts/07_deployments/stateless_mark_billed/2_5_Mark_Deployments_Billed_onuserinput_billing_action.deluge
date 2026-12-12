@@ -3,7 +3,7 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Action -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge
-// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Selection_Summary]
+// Fields Used  : [Deployments, Billing_Action, Invoice_Date, Invoice_Reference, Validation]
 // Cross-Forms  : [Deployments, Rental_Items]
 // Purpose      : Guards against selecting Zoho Books Draft Invoice mode when
 //                Pay Per Use deployments are selected, and toggles Invoice_Date
@@ -31,7 +31,7 @@ if(prev_err != null && prev_err != "")
 }
 else
 {
-    input.Selection_Summary = prev.get("summary_text");
+    input.Validation = prev.get("summary_text");
     rec_act = prev.get("recommended_action");
     if(sel_ids.size() > 0 && input.Billing_Action == "Create Draft Invoice in Zoho Books" && prev.get("allow_books_draft") == "false")
     {

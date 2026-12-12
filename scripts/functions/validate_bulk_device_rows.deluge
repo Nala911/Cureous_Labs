@@ -28,7 +28,7 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
         // 1. Pre-load master validation maps & prefix index (3 queries total)
         model_map = map();
         prefix_map = map();
-        model_bullets = "";
+        model_chips_html = "";
         valid_models_csv = "";
         for each pm in Product_Models[ID != null] sort by Product_Model_Name asc
         {
@@ -45,21 +45,21 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                     }
                 }
             }
-            model_bullets = model_bullets + "\n  - " + pm.Product_Model_Name;
+            model_chips_html = model_chips_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#1e293b;'>" + pm.Product_Model_Name + "</span>";
             if(valid_models_csv != "")
             {
                 valid_models_csv = valid_models_csv + ", ";
             }
             valid_models_csv = valid_models_csv + pm.Product_Model_Name;
         }
-        if(model_bullets == "")
+        if(model_chips_html == "")
         {
-            model_bullets = "\n  (None found)";
+            model_chips_html = "<span style='color:#64748b;font-size:11.5px;'>None found</span>";
         }
         
         default_lot = "";
         lot_map = map();
-        lot_bullets = "";
+        lot_chips_html = "";
         valid_lots_csv = "";
         for each l_rec in Lots[ID != null] sort by Added_Time desc
         {
@@ -68,44 +68,48 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                 default_lot = l_rec.Lot_ID;
             }
             lot_map.put(l_rec.Lot_ID.trim().toUpperCase(), l_rec.ID);
-            lot_tag = "";
             if(l_rec.Lot_ID == default_lot)
             {
-                lot_tag = "  (Default / Latest)";
+                lot_chips_html = lot_chips_html + "<span style='display:inline-block;background:#ecfdf5;border:1px solid #86efac;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#166534;font-weight:600;'>" + l_rec.Lot_ID + " (Default)</span>";
             }
-            lot_bullets = lot_bullets + "\n  - " + l_rec.Lot_ID + lot_tag;
+            else
+            {
+                lot_chips_html = lot_chips_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#1e293b;'>" + l_rec.Lot_ID + "</span>";
+            }
             if(valid_lots_csv != "")
             {
                 valid_lots_csv = valid_lots_csv + ", ";
             }
             valid_lots_csv = valid_lots_csv + l_rec.Lot_ID;
         }
-        if(lot_bullets == "")
+        if(lot_chips_html == "")
         {
-            lot_bullets = "\n  (None found - create a Lot first)";
+            lot_chips_html = "<span style='color:#b91c1c;font-size:11.5px;'>None found - create a Lot first</span>";
         }
         
         office_map = map();
-        office_bullets = "";
+        office_chips_html = "";
         valid_offices_csv = "";
         for each off_rec in Offices[ID != null] sort by Office_Name asc
         {
             office_map.put(off_rec.Office_Name.trim().toUpperCase(), off_rec.ID);
-            off_tag = "";
             if(off_rec.Office_Name == "Bangalore Office")
             {
-                off_tag = "  (Default)";
+                office_chips_html = office_chips_html + "<span style='display:inline-block;background:#ecfdf5;border:1px solid #86efac;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#166534;font-weight:600;'>" + off_rec.Office_Name + " (Default)</span>";
             }
-            office_bullets = office_bullets + "\n  - " + off_rec.Office_Name + off_tag;
+            else
+            {
+                office_chips_html = office_chips_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#1e293b;'>" + off_rec.Office_Name + "</span>";
+            }
             if(valid_offices_csv != "")
             {
                 valid_offices_csv = valid_offices_csv + ", ";
             }
             valid_offices_csv = valid_offices_csv + off_rec.Office_Name;
         }
-        if(office_bullets == "")
+        if(office_chips_html == "")
         {
-            office_bullets = "\n  (None found)";
+            office_chips_html = "<span style='color:#64748b;font-size:11.5px;'>None found</span>";
         }
         
         stage_map = map();
@@ -355,34 +359,26 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             row_errors.add("Batch Limit Exceeded: " + row_num + " rows entered (max 100 per submit).");
         }
         
-        // 4. Build readable Status & Reference Guide
+        // 4. Build readable HTML Status & Reference Guide
         ready_count = resolved_lines.size() - db_dup_count;
         if(ready_count < 0)
         {
             ready_count = 0;
         }
         
-        ref = "============================================================";
-        ref = ref + "\nVALIDATION STATUS";
-        ref = ref + "\n============================================================";
-        
+        ref = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;color:#1e293b;line-height:1.45;'>";
         if(row_num == 0)
         {
-            ref = ref + "\nWaiting for serial numbers.";
-            ref = ref + "\n  - Paste serial numbers in 'Serial Numbers' (one per line, space, or comma),";
-            ref = ref + "\n    then click outside the box to auto-fill 'Device Rows'.";
+            ref = ref + "<div style='background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>";
+            ref = ref + "<div style='font-weight:700;font-size:13px;'>WAITING FOR SERIAL NUMBERS</div>";
+            ref = ref + "<div style='font-size:12px;margin-top:2px;'>Paste serial numbers in <b>Serial Numbers</b> to begin.</div></div>";
             result.put("error_alert", "No Devices Entered:\n\nPlease paste Serial Numbers or add data rows in Device Rows before submitting.");
         }
         else if(row_errors.size() == 0)
         {
-            ref = ref + "\nALL " + row_num + " ROW(S) READY TO CREATE";
-            ref = ref + "\n  - Valid & New Rows : " + ready_count;
-            ref = ref + "\n  - Issues Found     : 0";
-            if(paste_note != null && paste_note != "")
-            {
-                ref = ref + "\n" + paste_note;
-            }
-            ref = ref + "\n  -> Click Submit to create " + row_num + " device(s).";
+            ref = ref + "<div style='background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>";
+            ref = ref + "<div style='font-weight:700;font-size:13px;'>ALL " + row_num + " ROW(S) READY TO CREATE</div>";
+            ref = ref + "<div style='font-size:12px;margin-top:2px;'>Valid &amp; New Rows: <b>" + ready_count + "</b> &nbsp;|&nbsp; Issues: <b>0</b> &nbsp;|&nbsp; Click Submit to register all devices.</div></div>";
             
             resolved_csv = "";
             for each r_line in resolved_lines
@@ -398,19 +394,17 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
         }
         else
         {
-            ref = ref + "\n" + row_errors.size() + " ISSUE(S) FOUND - Edit 'Device Rows' above to fix:";
-            ref = ref + "\n  - Total Rows       : " + row_num;
-            ref = ref + "\n  - Ready Rows       : " + ready_count;
-            ref = ref + "\n  - Issues to Fix    : " + row_errors.size();
-            if(paste_note != null && paste_note != "")
-            {
-                ref = ref + "\n" + paste_note;
-            }
-            ref = ref + "\n\nIssues Details:";
+            ref = ref + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>";
+            ref = ref + "<div style='font-weight:700;font-size:13px;'>FIX " + row_errors.size() + " ISSUE(S) BEFORE SUBMITTING</div>";
+            ref = ref + "<div style='font-size:12px;margin-top:2px;'>Total Rows: <b>" + row_num + "</b> &nbsp;|&nbsp; Ready: <b>" + ready_count + "</b> &nbsp;|&nbsp; Issues to Fix: <b>" + row_errors.size() + "</b></div></div>";
+            
+            ref = ref + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 12px;margin-bottom:10px;'>";
+            ref = ref + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>How to Fix Issues in Device Rows:</div><ol style='margin:0;padding-left:18px;'>";
             for each err_item in row_errors
             {
-                ref = ref + "\n  [!] " + err_item;
+                ref = ref + "<li style='margin-bottom:2px;'>" + err_item + "</li>";
             }
+            ref = ref + "</ol></div>";
             
             alert_text = "Validation Failed (" + row_errors.size() + " issue(s)) - No devices were created:\n";
             shown = 0;
@@ -429,35 +423,25 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             result.put("error_alert", alert_text);
         }
         
-        if(row_num == 0 && paste_note != null && paste_note != "")
+        if(paste_note != null && paste_note != "")
         {
-            ref = ref + "\n" + paste_note;
+            ref = ref + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:7px 10px;margin-bottom:10px;font-size:12px;'><b>Notice:</b> " + paste_note + "</div>";
         }
         
-        ref = ref + "\n\n============================================================";
-        ref = ref + "\nVALID VALUES REFERENCE (Copy exact spelling when editing)";
-        ref = ref + "\n============================================================";
-        ref = ref + "\nRow Format (keep '|' separators; Office optional):";
-        ref = ref + "\n  Serial_Number | Product_Model | Lot | Device_Stage | Current_Office";
-        ref = ref + "\n\nValid Lots:" + lot_bullets;
-        ref = ref + "\n\nValid Product Models:" + model_bullets;
-        ref = ref + "\n\nValid Offices (leave blank for unassigned):" + office_bullets;
-        ref = ref + "\n\nValid Device Stages:";
-        ref = ref + "\n  Shared (Control Unit & Overlay):";
-        ref = ref + "\n    - 0 - Mfg Not Yet Started";
-        ref = ref + "\n    - 3 - Yet to Assemble";
-        ref = ref + "\n    - 4 - Assembly in Progress";
-        ref = ref + "\n    - 5 - Assembly Completed & Not Tested";
-        ref = ref + "\n    - 6 - Ready Condition";
-        ref = ref + "\n    - Retesting Needed";
-        ref = ref + "\n    - Repair Needed";
-        ref = ref + "\n    - Disinfection Needed";
-        ref = ref + "\n  Control Unit Only:";
-        ref = ref + "\n    - 1 - CU Enclosure Mfg in Progress";
-        ref = ref + "\n    - 2 - CU Subsystems Assembled";
-        ref = ref + "\n  Overlay Only:";
-        ref = ref + "\n    - 1 - OV in Screen Printing / Welding";
-        ref = ref + "\n    - 2 - OV in Stitching";
+        if(row_errors.size() > 0)
+        {
+            ref = ref + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;'>";
+            ref = ref + "<div style='font-weight:700;font-size:12px;color:#334155;margin-bottom:6px;'>VALID VALUES (Copy exact spelling to fix errors)</div>";
+            ref = ref + "<div style='margin-bottom:6px;'><b>Lots:</b><div style='margin-top:2px;'>" + lot_chips_html + "</div></div>";
+            ref = ref + "<div style='margin-bottom:6px;'><b>Product Models:</b><div style='margin-top:2px;'>" + model_chips_html + "</div></div>";
+            ref = ref + "<div style='margin-bottom:6px;'><b>Offices</b> <span style='font-size:11px;color:#64748b;'>(leave blank for unassigned)</span>:<div style='margin-top:2px;'>" + office_chips_html + "</div></div>";
+            ref = ref + "<div style='font-size:11.5px;color:#334155;'><b>Device Stages:</b><ul style='margin:4px 0 0 0;padding-left:18px;'>";
+            ref = ref + "<li><b>Shared (CU &amp; OV):</b> <code>0 - Mfg Not Yet Started</code>, <code>3 - Yet to Assemble</code>, <code>4 - Assembly in Progress</code>, <code>5 - Assembly Completed &amp; Not Tested</code>, <code>6 - Ready Condition</code>, <code>Retesting Needed</code>, <code>Repair Needed</code>, <code>Disinfection Needed</code></li>";
+            ref = ref + "<li><b>Control Unit Only:</b> <code>1 - CU Enclosure Mfg in Progress</code>, <code>2 - CU Subsystems Assembled</code></li>";
+            ref = ref + "<li><b>Overlay Only:</b> <code>1 - OV in Screen Printing / Welding</code>, <code>2 - OV in Stitching</code></li>";
+            ref = ref + "</ul></div></div>";
+        }
+        ref = ref + "</div>";
         
         result.put("reference_text", ref);
     }

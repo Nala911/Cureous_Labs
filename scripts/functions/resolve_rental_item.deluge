@@ -1,0 +1,94 @@
+map resolve_rental_item(string billing_mode, int product_model_id, string customer_type)
+{
+    // ==============================================================================
+    // Module Name  : Rental Items / Deployments (Form Link Name: Rental_Items)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Deployments (Billing_Mode On User Input & On Validate)
+    // File Path    : scripts/functions/resolve_rental_item.deluge
+    // Fields Used  : [Billing_Mode, Product_Model, Item_Name, Rate, Rental_Item_ID]
+    // Cross-Forms  : [Rental_Items]
+    // Purpose      : Auto-resolves the matching Rental_Items record ID and Rate
+    //                from Billing_Mode + Device Product_Model (with Customer_Type
+    //                HOME vs HOSPITAL/Business preference when multiple items match).
+    // Optimization : Single indexed query on Rental_Items inside try-catch.
+    // ==============================================================================
+    res = map();
+    try
+    {
+        if(billing_mode != null && billing_mode.trim() != "" && product_model_id != null)
+        {
+            bm_val = billing_mode.trim();
+            pm_val = product_model_id;
+            ct_val = "";
+            if(customer_type != null)
+            {
+                ct_val = customer_type.trim();
+            }
+            
+            best_id = null;
+            best_rate = 0.0;
+            best_score = -1;
+            
+            for each ri in Rental_Items[Billing_Mode == bm_val && Product_Model == pm_val]
+            {
+                if(ri.Rental_Item_ID != null && ri.Rental_Item_ID.trim() != "")
+                {
+                    score = 1;
+                    nm_up = "";
+                    if(ri.Item_Name != null)
+                    {
+                        nm_up = ri.Item_Name.toUpperCase();
+                    }
+                    if(ct_val == "Individual")
+                    {
+                        if(nm_up.contains("HOME"))
+                        {
+                            score = 3;
+                        }
+                        else if(!nm_up.contains("HOSPITAL"))
+                        {
+                            score = 2;
+                        }
+                    }
+                    else if(ct_val == "Business")
+                    {
+                        if(nm_up.contains("HOSPITAL"))
+                        {
+                            score = 3;
+                        }
+                        else if(!nm_up.contains("HOME"))
+                        {
+                            score = 2;
+                        }
+                    }
+                    
+                    if(score > best_score)
+                    {
+                        best_score = score;
+                        best_id = ri.ID;
+                        if(ri.Rate != null)
+                        {
+                            best_rate = ri.Rate;
+                        }
+                        else
+                        {
+                            best_rate = 0.0;
+                        }
+                    }
+                }
+            }
+            
+            if(best_id != null)
+            {
+                res.put("id", best_id);
+                res.put("rate", best_rate);
+            }
+        }
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("resolve_rental_item", "scripts/functions/resolve_rental_item.deluge", "Deployments -> Resolve Rental Item", "" + e.lineNo, "" + e.type, "" + e.message, "billing_mode=" + billing_mode + ", pm=" + product_model_id);
+        res.put("_error", err_log);
+    }
+    return res;
+}

@@ -8,7 +8,8 @@
 // Purpose      : Thin UI wrapper calling handle_mark_deployments_billed with
 //                try-catch error protection (Books Draft Invoice creation,
 //                Billing_Logs audit, cycle advancement). Alerts only on error;
-//                closes popup & refreshes parent report, or redirects standalone.
+//                redirects cleanly to #Report:<Return_Report> when set or defaults
+//                to #Report:All_Deployments.
 // Optimization : Delegates batch & Books API processing to standalone function.
 // ==============================================================================
 
@@ -17,10 +18,9 @@ if(err != "")
 {
     alert err;
 }
-else if(input.Return_Report != null && input.Return_Report != "")
+else if(input.Return_Report != null && input.Return_Report.trim() != "")
 {
-    openUrl("#Script:page.parent.refresh", "parent window");
-    openUrl("#Script:page.close", "same window");
+    openUrl("#Report:" + input.Return_Report.trim(), "same window");
 }
 else
 {
