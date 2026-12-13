@@ -1,0 +1,38 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Form Link Name: Mark_Deployments_Billed)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Invoice_Date -> On User Input
+// File Path    : scripts/07_deployments/stateless_mark_billed/2_7_Mark_Deployments_Billed_onuserinput_invoice_date.deluge
+// Fields Used  : [Deployments, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
+// Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
+// Purpose      : Updates Validation and (when Dry Run or Create Draft Invoice is
+//                selected) the Invoice Date inside Invoice_Preview live.
+// Optimization : Copies Deployments to typed list; delegates to validator.
+// ==============================================================================
+
+sel_ids = list();
+if(input.Deployments != null)
+{
+    for each d_id in input.Deployments
+    {
+        if(d_id != null)
+        {
+            sel_ids.add(d_id);
+        }
+    }
+}
+
+val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, input.Invoice_Date, input.Billing_Action);
+input.Validation = val_res.get("validation_html");
+
+if(input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice")
+{
+    show Invoice_Preview;
+    disable Invoice_Preview;
+    input.Invoice_Preview = val_res.get("invoice_preview_html");
+}
+else
+{
+    input.Invoice_Preview = "";
+    hide Invoice_Preview;
+}

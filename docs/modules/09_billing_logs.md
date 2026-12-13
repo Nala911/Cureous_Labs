@@ -8,7 +8,7 @@
 ---
 
 ## 1. Core Architectural Principles
-- **Programmatic Write-Only Ledger**: Records are inserted automatically by `scripts/functions/handle_mark_deployments_billed.deluge` whenever deployments are marked billed via `Mark_Deployments_Billed` (`"Mark as Billed"` -> `"Manual Reference"` in Phase 1; Zoho Books Draft Invoice automation will activate in Phase 2). Standard operational users have Read-Only access.
+- **Programmatic Write-Only Ledger**: Records are inserted automatically by `scripts/functions/handle_mark_deployments_billed.deluge` whenever deployments are marked billed via `Mark_Deployments_Billed` (`"Mark as Billed"` -> `"Manual Reference"` using edited `Device_Usages` rates & usage days; `"Dry Run"` simulates previews cleanly with zero writes while live Zoho Books Draft Invoice creation activates in Phase 2). Standard operational users have Read-Only access.
 - **Idempotency Guard**: Before advancing billing cycles, `handle_mark_deployments_billed` checks `Billing_Logs[Deployment in deployment_ids]` to block re-billing an already logged `(Deployment, Billing_Period)` or overlapping custom date range (`Period_Start <= end && Period_End >= start`).
 - **Direct Books India Traceability**: Stores `Books_Invoice_ID`, `Books_Invoice_Number`, and clickable `Books_Invoice_URL` (`https://books.zoho.in/app#/invoices/<invoice_id>`).
 

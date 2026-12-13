@@ -3,20 +3,25 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge
-// Fields Used  : [Deployments, Billing_Action, Mark_Billed_From, Mark_Billed_To, Invoice_Date, Invoice_Reference, Invoice_Notes, Return_Report]
+// Fields Used  : [Deployments, Billing_Action, Device_Usages, Invoice_Date, Return_Report]
 // Cross-Forms  : [Deployments, Billing_Logs]
-// Purpose      : Thin UI wrapper calling handle_mark_deployments_billed with
-//                try-catch error protection (custom or default cycle billing,
-//                Billing_Logs audit, cycle advancement). Alerts only on error;
-//                redirects cleanly to #Report:<Return_Report> when set or defaults
-//                to #Report:All_Deployments in full same-window view.
-// Optimization : Delegates batch & ledger processing to standalone function.
+// Purpose      : Invokes handle_mark_deployments_billed cleanly. Under "Dry Run",
+//                alerts the validated invoice summary and stays on the form
+//                without modifying any records. Under "Mark as Billed", alerts
+//                only on error and redirects cleanly to #Report:<Return_Report>
+//                (or All_Deployments) in full same-window view.
+// Optimization : Delegates batch validation, dry run & ledger writes to function.
 // ==============================================================================
 
-err = thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Mark_Billed_From, input.Mark_Billed_To, input.Invoice_Date, input.Invoice_Reference, input.Invoice_Notes);
-if(err != "")
+res_msg = thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Device_Usages, input.Invoice_Date);
+if(res_msg != null && res_msg.startsWith("DRY_RUN_OK:"))
 {
-    alert err;
+    ok_msg = res_msg.replaceAll("DRY_RUN_OK:", "").trim();
+    alert ok_msg;
+}
+else if(res_msg != null && res_msg != "")
+{
+    alert res_msg;
 }
 else if(input.Return_Report != null && input.Return_Report.trim() != "")
 {

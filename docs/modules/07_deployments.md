@@ -243,39 +243,43 @@ To enable fast, interactive operational workflows on active deployments without 
   4. **Deployments** `[Lookup -> Deployments, Multi-Select]`
      - Field Link Name: `Deployments`
      - Behavior: Mandatory; empty and disabled until either `Customer` or `Billing_Mode_Filter` is selected (or multi-customer URL IDs are passed on load); dynamically populated via Deluge matching `Next_Billing_From != null && Deployment_State != "Demo"` across active filter criteria. Multi-Field Display configured in Zoho Creator (`Deployment_Summary | Billing_Mode | Next_Billing_Period | Deployment_State | Invoice_Amount`).
-  5. **Mark as Billed From / Mark as Billed To** `[Date]`
-     - Field Link Names: `Mark_Billed_From`, `Mark_Billed_To`
-     - Behavior: Hidden & cleared unless **exactly 1** Deployment is selected. Pre-filled with that deployment's `Next_Billing_From` and `Next_Billing_To` and editable to log a custom billing period (`Mark_Billed_To >= Mark_Billed_From`); hidden for 0 or 2+ selections (multi-select uses each row's default `Next_Billing_Period`).
-  6. **Billing Action** `[Dropdown]`
+  5. **Device Usages** `[Multi Line - Editable Grid]`
+     - Field Link Name: `Device_Usages`
+     - Behavior: Disabled until 1+ deployments are checked in `Deployments`, then editable for 1 or N rows across `"Mark as Billed"`, `"Dry Run"`, and `"Create Draft Invoice"` (`Device | From | To | Rate | Notes` for Fixed Monthly; `Device | From | To | Rate | Days | Notes` for Pay Per Use / Mixed), preserving user edits across selection changes.
+  6. **Validation** `[Rich Text - Disabled Read-Only HTML Dashboard]`
+     - Field Link Name: `Validation`
+     - Behavior: Locked HTML dashboard presenting status banners, numbered fix instructions for `Device_Usages`, 0-day usage notes, and mixed-mode / multi-customer restrictions.
+  7. **Invoice Preview** `[Rich Text - Conditional Disabled Read-Only Tax Invoice Mockup]`
+     - Field Link Name: `Invoice_Preview`
+     - Behavior: Hidden under `"Mark as Billed"`; revealed & disabled only when `"Dry Run"` or `"Create Draft Invoice"` is selected. Renders Cureous Labs' Tax Invoice layout (`Bill To`, CGST 2.5% + SGST 2.5% vs IGST 5%, grouped Fixed Monthly `(Rental_Item, Rate, From, To)` or Pay Per Use `(Rental_Item, Rate)` lines, `Sub Total`, `Tax`, `Total`, and 0-day omissions).
+  8. **Billing Action** `[Dropdown]`
      - Field Link Name: `Billing_Action`
-     - Behavior: Always defaults to **`"Mark as Billed"`** (Zoho Books Draft Invoice integration deferred to Phase 2).
-  7. **Invoice Date** `[Date]`
+     - Behavior: Always defaults to **`"Mark as Billed"`** (static choices: `"Mark as Billed"`, `"Dry Run"`, `"Create Draft Invoice"`). Enabled only when selected rows share **1 Billing Mode** and **1 Customer**; otherwise disabled & locked on `"Mark as Billed"` *(live Zoho Books `"Create Draft Invoice"` guarded until Dry Run review completes in Phase 2)*.
+  9. **Invoice Date** `[Date]`
      - Field Link Name: `Invoice_Date`
-     - Behavior: Defaults to `zoho.currentdate`; always visible under `"Mark as Billed"` and saved as `Billing_Logs.Billed_Date`.
-  8. **Manual Invoice Reference** `[Single Line]`
-     - Field Link Name: `Invoice_Reference`
-     - Behavior: Optional; visible under `"Mark as Billed"` and stored as `Billing_Logs.Books_Invoice_Number`.
-  9. **Invoice Notes** `[Multi Line]`
-     - Field Link Name: `Invoice_Notes`
-     - Behavior: Optional billing note stored in `Billing_Logs.Notes`.
+     - Behavior: Defaults to `zoho.currentdate`; updates `Invoice_Preview` live under Dry Run / Draft and is saved as `Billing_Logs.Billed_Date`.
   10. **Return Report** `[Single Line - Hidden System Helper]`
       - Field Link Name: `Return_Report`
-      - Behavior: Hidden on load; receives caller report link name (`All_Deployments`, `All_Customers`, or `All_Billing_Logs`) when opened in full `"same window"` view so Submit redirects cleanly back.
+      - Behavior: Hidden on load; receives caller report link name (`All_Deployments`, `All_Customers`, or `All_Billing_Logs`) when opened in full `"same window"` view so Submit under `"Mark as Billed"` redirects cleanly back.
 - **Workflows**:
-  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers` and `get_pending_deployment_ids`)
-    - Hides `Return_Report`, defaults `Invoice_Date = zoho.currentdate`, `Show_Due_Only = true`, `Billing_Action = "Mark as Billed"`, and clears `Billing_Mode_Filter` (unless passed in URL). Populates `Customer` choices with pending accounts, keeps `Deployments` empty/disabled until `Customer`, `Billing_Mode_Filter`, or multi-customer URL pre-fills are active, and shows/populates `Mark_Billed_From`/`Mark_Billed_To` only when 1 deployment is selected.
+  - **On Load**: `scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge` (calls `get_pending_billing_customers`, `get_pending_deployment_ids`, and `generate_mark_billed_usages`)
+    - Hides `Return_Report` and `Invoice_Preview`, disables `Validation` & `Invoice_Preview`, defaults `Invoice_Date = zoho.currentdate`, `Show_Due_Only = true`, `Billing_Action = "Mark as Billed"`, and clears `Billing_Mode_Filter` (unless passed in URL). Populates `Customer` choices with pending accounts, keeps `Deployments` empty/disabled until filtered or URL pre-filled, populates `Device_Usages`, enables/disables `Billing_Action`, and renders `Validation`.
   - **On User Input (Customer)**: `scripts/07_deployments/stateless_mark_billed/2_1_Mark_Deployments_Billed_onuserinput_customer.deluge`
-    - Enables & refreshes `Deployments` whenever `Customer` or `Billing_Mode_Filter` is active (or disables if both are cleared), and toggles `Mark_Billed_From`/`Mark_Billed_To` by single selection count.
+    - Enables & refreshes `Deployments`, merges `Device_Usages` via `generate_mark_billed_usages`, enables/disables `Billing_Action`, shows `Invoice_Preview` only when `"Dry Run"` / `"Create Draft Invoice"` is active, and refreshes `Validation`.
   - **On User Input (Billing Mode Filter)**: `scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge`
-    - Enables & refreshes `Deployments` across selected `Customer` or all customers (when `Customer` is blank) matching `"Pay Per Use"` / `"Fixed Monthly"`, and toggles `Mark_Billed_From`/`Mark_Billed_To`.
+    - Enables & refreshes `Deployments`, merges `Device_Usages`, enables/disables `Billing_Action`, toggles `Invoice_Preview`, and refreshes `Validation`.
   - **On User Input (Show Due Only?)**: `scripts/07_deployments/stateless_mark_billed/2_3_Mark_Deployments_Billed_onuserinput_show_due_only.deluge`
-    - Re-filters `Deployments` choices between `Next_Billing_From <= zoho.currentdate` vs all pending periods when active filters or URL selections exist, and updates `Mark_Billed_From`/`Mark_Billed_To`.
+    - Re-filters `Deployments` choices between due cycles (`Next_Billing_From <= zoho.currentdate`) and all pending periods, merges `Device_Usages`, enables/disables `Billing_Action`, toggles `Invoice_Preview`, and refreshes `Validation`.
   - **On User Input (Deployments)**: `scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge`
-    - Reveals, enables, and populates `Mark_Billed_From` and `Mark_Billed_To` when `Deployments` count is `1`; hides and clears both for `0` or `2+` rows.
+    - Merges `Device_Usages` rows for selected deployments, enables `Billing_Action` only for single-mode + single-customer selections (disabling back to `"Mark as Billed"` otherwise), toggles `Invoice_Preview`, and renders `Validation`.
   - **On User Input (Billing Action)**: `scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge`
-    - Keeps `Billing_Action` set to `"Mark as Billed"` and keeps `Invoice_Date` & `Invoice_Reference` visible until Zoho Books Draft Invoice support is activated in Phase 2.
+    - Copies selected `Deployments` safely, shows/renders `Invoice_Preview` only under `"Dry Run"` / `"Create Draft Invoice"` (hiding under `"Mark as Billed"`), and refreshes `Validation`.
+  - **On User Input (Device Usages)**: `scripts/07_deployments/stateless_mark_billed/2_6_Mark_Deployments_Billed_onuserinput_device_usages.deluge`
+    - Live-validates user edits in `Device_Usages` via `validate_mark_billed_usages`, refreshes `Validation`, and updates `Invoice_Preview` if `"Dry Run"` / `"Create Draft Invoice"` is active.
+  - **On User Input (Invoice Date)**: `scripts/07_deployments/stateless_mark_billed/2_7_Mark_Deployments_Billed_onuserinput_invoice_date.deluge`
+    - Live-refreshes `Validation` and (when `"Dry Run"` / `"Create Draft Invoice"` is active) updates `Invoice_Preview`.
   - **On Click of Submit**: `scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge` (delegates to `scripts/functions/handle_mark_deployments_billed.deluge`)
-    - Invokes `thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Mark_Billed_From, input.Mark_Billed_To, input.Invoice_Date, input.Invoice_Reference, input.Invoice_Notes)` inside `try-catch` (`format_error_log`). Guards pending periods, custom single-row dates (`Mark_Billed_To >= Mark_Billed_From`), and `Billing_Logs` duplicate/date-overlap idempotency; inserts `Billing_Logs` (`Invoice_Source = "Manual Reference"`); writes `Last_Billed_Period`; and clears `Next_Billing_*` (`Closed`/`Idle`), preserves upcoming cycle (retroactive historical logs), or advances active `"Rental"` cycles (using `Mark_Billed_To + 1 day` when custom-edited forward). Redirects cleanly to `#Report:<Return_Report>` (or `#Report:All_Deployments`) in `"same window"`.
+    - Invokes `thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Action, input.Device_Usages, input.Invoice_Date)` inside `try-catch` (`format_error_log`). Under `"Dry Run"`, validates all rules/grouping and alerts the dry-run invoice summary while staying on the form with zero database/Books mutations. Under `"Create Draft Invoice"`, alerts cleanly that Phase 2 live Books creation unlocks after Dry Run review. Under `"Mark as Billed"`, validates `Billing_Logs` overlaps, writes `Billing_Logs` audit entries using edited `Device_Usages` values, advances `Deployments.Next_Billing_*` (handling forward edits `To + 1 day`, retroactive logs, and `Closed`/`Idle` clearing), and redirects to `#Report:<Return_Report>` (or `#Report:All_Deployments`).
 
 ---
 

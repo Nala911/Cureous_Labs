@@ -3,23 +3,27 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Mark_Billed_From, Mark_Billed_To, Billing_Action, Invoice_Date, Invoice_Reference, Return_Report]
-// Cross-Forms  : [Deployments, Customers]
-// Purpose      : Hides Return_Report helper, defaults Show_Due_Only to true,
-//                Invoice_Date to today, and Billing_Action to "Mark as Billed".
-//                Keeps Billing_Mode_Filter blank unless passed in URL, populates
-//                pending Customers, enables Deployments whenever Customer OR
-//                Billing_Mode_Filter (or multi-customer URL pre-fill) is active,
-//                and shows Mark_Billed_From / To only for single selection.
-// Optimization : Uses typed list/map helpers; single batch pre-fill check.
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date, Return_Report]
+// Cross-Forms  : [Deployments, Customers, Devices, Rental_Items, Billing_Logs]
+// Purpose      : Hides Return_Report and Invoice_Preview by default (shown only for
+//                Dry Run / Create Draft Invoice), disables Validation, defaults
+//                Show_Due_Only to true, Invoice_Date to today, and Billing_Action
+//                to "Mark as Billed" (locked unless single-mode & single-customer
+//                rows are selected), populates pending Customers, enables
+//                Deployments on filter or URL pre-fill, and renders Device_Usages
+//                + Validation.
+// Optimization : Delegates batch queries to typed helper functions; uses enable/disable
+//                on Billing_Action without clear/ui.add trigger cascades.
 // ==============================================================================
 
 hide Return_Report;
+hide Invoice_Preview;
+disable Validation;
+disable Invoice_Preview;
+
 input.Invoice_Date = zoho.currentdate;
 show Invoice_Date;
-show Invoice_Reference;
 
-// 1. Always default Billing_Action to "Mark as Billed" & Show_Due_Only to true
 input.Billing_Action = "Mark as Billed";
 input.Show_Due_Only = true;
 is_due = true;
@@ -34,7 +38,7 @@ else
     input.Billing_Mode_Filter = "";
 }
 
-// 2. Capture URL pre-selected Deployment IDs before clearing UI choices
+// 1. Capture URL pre-selected Deployment IDs before clearing UI choices
 pre_ids = list();
 if(input.Deployments != null)
 {
@@ -47,7 +51,7 @@ if(input.Deployments != null)
     }
 }
 
-// 3. Populate Customer choices (sorted alphabetically for pending accounts)
+// 2. Populate Customer choices (sorted alphabetically for pending accounts)
 cust_ids = thisapp.get_pending_billing_customers();
 clear Customer;
 if(cust_ids.size() > 0)
@@ -55,7 +59,7 @@ if(cust_ids.size() > 0)
     Customer:ui.add(cust_ids);
 }
 
-// 4. Inspect pre-filled URL rows (single customer vs multi-customer / shared mode)
+// 3. Inspect pre-filled URL rows (single customer vs multi-customer / shared mode)
 resolved_cust_id = input.Customer;
 allow_multi_cust_prefill = false;
 
@@ -116,7 +120,7 @@ if(resolved_cust_id != null && !cust_ids.contains(resolved_cust_id))
     input.Customer = null;
 }
 
-// 5. Enable & populate Deployments whenever Customer OR Billing_Mode_Filter (or multi-customer pre-fill) is active
+// 4. Populate Deployments whenever Customer OR Billing_Mode_Filter (or multi-customer pre-fill) is active
 clear Deployments;
 kept_ids = list();
 is_filter_active = (resolved_cust_id != null || eff_mode != "" || allow_multi_cust_prefill);
@@ -148,30 +152,32 @@ else
     disable Deployments;
 }
 
-// 6. Show custom period dates ONLY when exactly 1 deployment is selected
-if(kept_ids.size() == 1)
+// 5. Generate Device_Usages, enable/disable Billing_Action, and render Validation
+gen_res = thisapp.generate_mark_billed_usages(kept_ids, "", input.Customer, input.Invoice_Date, input.Billing_Action);
+input.Device_Usages = gen_res.get("usages_text");
+if(kept_ids.size() > 0)
 {
-    single_dep_id = kept_ids.get(0);
-    s_dep = Deployments[ID == single_dep_id];
-    show Mark_Billed_From;
-    show Mark_Billed_To;
-    enable Mark_Billed_From;
-    enable Mark_Billed_To;
-    if(s_dep != null)
-    {
-        input.Mark_Billed_From = s_dep.Next_Billing_From;
-        input.Mark_Billed_To = s_dep.Next_Billing_To;
-    }
+    enable Device_Usages;
 }
 else
 {
-    input.Mark_Billed_From = null;
-    input.Mark_Billed_To = null;
-    hide Mark_Billed_From;
-    hide Mark_Billed_To;
+    disable Device_Usages;
 }
 
-// 7. Alert only if zero pending customers exist, pre-filled customer has none, or URL IDs were skipped
+if(gen_res.get("allow_invoice_actions") == "true")
+{
+    enable Billing_Action;
+}
+else
+{
+    disable Billing_Action;
+}
+
+input.Invoice_Preview = "";
+hide Invoice_Preview;
+input.Validation = gen_res.get("validation_html");
+
+// 6. Alert only if zero pending customers exist, pre-filled customer has none, or URL IDs were skipped
 if(cust_ids.size() == 0)
 {
     alert "No deployments currently have a pending billing period.";

@@ -3,19 +3,48 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Action -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge
-// Fields Used  : [Billing_Action, Invoice_Date, Invoice_Reference]
-// Cross-Forms  : None
-// Purpose      : Keeps Billing_Action anchored to "Mark as Billed" while Zoho
-//                Books Draft Invoice creation is deferred to Phase 2, keeping
-//                Invoice_Date and Invoice_Reference visible.
-// Optimization : Zero database queries.
+// Fields Used  : [Deployments, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
+// Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
+// Purpose      : Copies selected Deployments safely into a typed list, reveals
+//                and renders Invoice_Preview only when Dry Run or Create Draft
+//                Invoice is active (hiding it under Mark as Billed), and updates
+//                Validation without re-assigning Billing_Action unnecessarily.
+// Optimization : Delegates validation & preview build to validate_mark_billed_usages.
 // ==============================================================================
 
-if(input.Billing_Action != "Mark as Billed")
+sel_ids = list();
+if(input.Deployments != null)
 {
-    input.Billing_Action = "Mark as Billed";
-    alert "Automatic Zoho Books Draft Invoice creation will be enabled in a future phase. Defaulting to 'Mark as Billed'.";
+    for each d_id in input.Deployments
+    {
+        if(d_id != null)
+        {
+            sel_ids.add(d_id);
+        }
+    }
 }
 
-show Invoice_Date;
-show Invoice_Reference;
+eff_act = "Mark as Billed";
+if(input.Billing_Action == null || input.Billing_Action == "")
+{
+    input.Billing_Action = "Mark as Billed";
+}
+else
+{
+    eff_act = input.Billing_Action;
+}
+
+val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, input.Invoice_Date, eff_act);
+input.Validation = val_res.get("validation_html");
+
+if(eff_act == "Dry Run" || eff_act == "Create Draft Invoice")
+{
+    show Invoice_Preview;
+    disable Invoice_Preview;
+    input.Invoice_Preview = val_res.get("invoice_preview_html");
+}
+else
+{
+    input.Invoice_Preview = "";
+    hide Invoice_Preview;
+}

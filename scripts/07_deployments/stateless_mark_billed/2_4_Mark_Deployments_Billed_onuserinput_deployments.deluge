@@ -3,12 +3,13 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Deployments -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge
-// Fields Used  : [Deployments, Mark_Billed_From, Mark_Billed_To]
-// Cross-Forms  : [Deployments]
-// Purpose      : Reveals and pre-fills Mark_Billed_From and Mark_Billed_To when
-//                exactly 1 deployment is selected, and hides and clears them for
-//                0 or 2+ selections.
-// Optimization : Single-row fetch only when selection count == 1.
+// Fields Used  : [Customer, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
+// Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
+// Purpose      : Populates/merges editable Device_Usages rows whenever selected
+//                Deployments change, enables/disables Billing_Action cleanly
+//                without clear/ui.add cascades, and refreshes Validation plus
+//                gated Invoice_Preview HTML.
+// Optimization : Delegates all batch reads & grouping to generate_mark_billed_usages.
 // ==============================================================================
 
 sel_ids = list();
@@ -23,24 +24,40 @@ if(input.Deployments != null)
     }
 }
 
-if(sel_ids.size() == 1)
+gen_res = thisapp.generate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, input.Invoice_Date, input.Billing_Action);
+input.Device_Usages = gen_res.get("usages_text");
+if(sel_ids.size() > 0)
 {
-    single_id = sel_ids.get(0);
-    s_dep = Deployments[ID == single_id];
-    show Mark_Billed_From;
-    show Mark_Billed_To;
-    enable Mark_Billed_From;
-    enable Mark_Billed_To;
-    if(s_dep != null)
-    {
-        input.Mark_Billed_From = s_dep.Next_Billing_From;
-        input.Mark_Billed_To = s_dep.Next_Billing_To;
-    }
+    enable Device_Usages;
 }
 else
 {
-    input.Mark_Billed_From = null;
-    input.Mark_Billed_To = null;
-    hide Mark_Billed_From;
-    hide Mark_Billed_To;
+    disable Device_Usages;
 }
+
+if(gen_res.get("allow_invoice_actions") == "true")
+{
+    enable Billing_Action;
+}
+else
+{
+    if(input.Billing_Action != "Mark as Billed")
+    {
+        input.Billing_Action = "Mark as Billed";
+    }
+    disable Billing_Action;
+}
+
+if(input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice")
+{
+    show Invoice_Preview;
+    disable Invoice_Preview;
+    input.Invoice_Preview = gen_res.get("invoice_preview_html");
+}
+else
+{
+    input.Invoice_Preview = "";
+    hide Invoice_Preview;
+}
+
+input.Validation = gen_res.get("validation_html");
