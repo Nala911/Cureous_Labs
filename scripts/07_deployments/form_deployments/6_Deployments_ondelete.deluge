@@ -1,0 +1,29 @@
+// ==============================================================================
+// Module Name  : Deployments (Form Link Name: Deployments)
+// Script Type  : Form Workflow (On Delete -> Validate)
+// Trigger Hook : Deleted -> Form Actions -> On Validate
+// File Path    : scripts/07_deployments/form_deployments/6_Deployments_ondelete.deluge
+// Fields Used  : [ID, Deployment_Summary, Deployment_State]
+// Cross-Forms  : [Billing_Logs, Deployments]
+// Purpose      : Prevents deleting unclosed deployments (protecting Devices state
+//                sync) or historical deployments linked to Billing_Logs / swap chains.
+// Optimization : Uses indexed count() queries with pre-assigned ID variable.
+// ==============================================================================
+
+if(input.Deployment_State != "Closed")
+{
+    alert "Deletion Blocked:\n\nDeployment '" + input.Deployment_Summary + "' has state '" + input.Deployment_State + "'. Use 'Close Deployments' instead of deleting so physical Devices states stay synced.";
+    cancel delete;
+}
+
+if(input.ID != null)
+{
+    dep_id = input.ID;
+    bill_cnt = Billing_Logs[Deployment == dep_id].count();
+    swap_cnt = Deployments[Previous_Deployment == dep_id].count();
+    if(bill_cnt > 0 || swap_cnt > 0)
+    {
+        alert "Deletion Blocked:\n\nDeployment '" + input.Deployment_Summary + "' cannot be deleted while referenced by Billing Logs (" + bill_cnt + ") or swapped replacement deployments (" + swap_cnt + ").";
+        cancel delete;
+    }
+}

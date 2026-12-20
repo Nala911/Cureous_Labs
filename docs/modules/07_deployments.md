@@ -133,6 +133,12 @@
   - Step 2: Logs any returned error string via `info` (`On Success` workflows do not support `alert`).
   - Step 3: If `Return_Report == "All_Devices"`, refreshes parent `All_Devices` and closes the popup modal; otherwise redirects to `#Report:All_Deployments`.
 
+### Workflow 5: On Record Deletion Validate
+- **File**: `scripts/07_deployments/form_deployments/6_Deployments_ondelete.deluge`
+- **Trigger**: Deleted -> Form Actions -> On Validate
+- **Plain English Logic**:
+  - Step 1: Blocks deletion via `cancel delete` unless `Deployment_State == "Closed"` (directs users to `Close_Deployments`), or if referenced by `Billing_Logs` or `Previous_Deployment` swap chains.
+
 
 ---
 

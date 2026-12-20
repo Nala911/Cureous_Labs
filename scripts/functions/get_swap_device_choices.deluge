@@ -23,7 +23,7 @@ list get_swap_device_choices(int customer_id, int current_dev_id, string device_
         
         if(device_type != null && device_type != "")
         {
-            for each dev in Devices[Device_Type == device_type && Device_Stage == "6 - Ready Condition" && Device_State != "Rentally Active" && Device_State != "Active in Demo"]
+            for each dev in Devices[Device_Type == device_type && Device_Stage == "6 - Ready Condition" && Device_State != "Rentally Active" && Device_State != "Active in Demo"] sort by Serial_Number asc
             {
                 is_stock = (dev.Device_State == "Available in Stock");
                 is_cust_idle = (customer_id != null && dev.Device_State == "Idle with Customer" && dev.Current_Customer == customer_id);

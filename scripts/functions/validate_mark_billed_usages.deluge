@@ -953,7 +953,7 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                         l_note_txt = grp_notes.get(gk);
                     }
                     desc_block = "<b>" + item_title + "</b><div style='font-size:11px;color:#475569;margin-top:2px;'>" + item_desc + "<br>Period: " + p_str;
-                    if(grp_order.size() > 1)
+                    if(l_devs != null && l_devs != "")
                     {
                         desc_block = desc_block + "<br>Devices: " + l_devs;
                     }

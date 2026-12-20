@@ -17,50 +17,90 @@
 // Optimization : Single batch query [ID in sel_dev_ids] + single Customer fetch.
 // ==============================================================================
 
-if(input.ID == null && input.Customer != null)
+if(input.ID == null)
 {
     sel_cust = input.Customer;
-    sel_dev_ids = list();
-    if(input.Control_Unit != null)
-    {
-        sel_dev_ids.add(input.Control_Unit);
-    }
-    if(input.Overlay != null && !sel_dev_ids.contains(input.Overlay))
-    {
-        sel_dev_ids.add(input.Overlay);
-    }
+    kept_cu = input.Control_Unit;
+    kept_ov = input.Overlay;
     
-    if(sel_dev_ids.size() > 0)
+    // 1. Rebuild sorted CU/OV choices scoped to Stock + selected Customer's Idle devices
+    cu_choices = list();
+    ov_choices = list();
+    mismatch_sns = "";
+    
+    for each r_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
     {
-        mismatch_sns = "";
-        for each dev in Devices[ID in sel_dev_ids]
+        is_stock = (r_dev.Device_State == "Available in Stock");
+        is_cust_idle = (sel_cust != null && r_dev.Device_State == "Idle with Customer" && r_dev.Current_Customer == sel_cust);
+        is_sel_match = (is_stock || sel_cust == null || is_cust_idle);
+        
+        if(kept_cu != null && r_dev.ID == kept_cu && !is_sel_match)
         {
-            if(dev.Device_State == "Idle with Customer" && dev.Current_Customer != null && dev.Current_Customer != sel_cust)
+            if(mismatch_sns != "")
             {
-                if(mismatch_sns != "")
-                {
-                    mismatch_sns = mismatch_sns + ", ";
-                }
-                mismatch_sns = mismatch_sns + dev.Serial_Number;
-                if(input.Control_Unit != null && dev.ID == input.Control_Unit)
-                {
-                    input.Control_Unit = null;
-                }
-                if(input.Overlay != null && dev.ID == input.Overlay)
-                {
-                    input.Overlay = null;
-                }
+                mismatch_sns = mismatch_sns + ", ";
             }
+            mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+            kept_cu = null;
+        }
+        if(kept_ov != null && r_dev.ID == kept_ov && !is_sel_match)
+        {
+            if(mismatch_sns != "")
+            {
+                mismatch_sns = mismatch_sns + ", ";
+            }
+            mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+            kept_ov = null;
         }
         
-        if(mismatch_sns != "")
+        if(is_sel_match)
         {
-            alert "Custody Mismatch:\n\nDevice(s) cleared because they are 'Idle with Customer' at a different customer site: " + mismatch_sns + ".";
+            if(r_dev.Device_Type == "Control Unit")
+            {
+                cu_choices.add(r_dev.ID);
+            }
+            else if(r_dev.Device_Type == "Overlay")
+            {
+                ov_choices.add(r_dev.ID);
+            }
         }
     }
     
-    // Auto-default Billing_Mode from Customer_Type when Deployment_State is Rental
-    if(input.Deployment_State == "Rental")
+    clear Control_Unit;
+    if(cu_choices.size() > 0)
+    {
+        Control_Unit:ui.add(cu_choices);
+    }
+    if(kept_cu != null && cu_choices.contains(kept_cu))
+    {
+        input.Control_Unit = kept_cu;
+    }
+    else
+    {
+        input.Control_Unit = null;
+    }
+    
+    clear Overlay;
+    if(ov_choices.size() > 0)
+    {
+        Overlay:ui.add(ov_choices);
+    }
+    if(kept_ov != null && ov_choices.contains(kept_ov))
+    {
+        input.Overlay = kept_ov;
+    }
+    else
+    {
+        input.Overlay = null;
+    }
+    
+    if(mismatch_sns != "")
+    {
+        alert "Custody Mismatch:\n\nDevice(s) cleared because they are 'Idle with Customer' at a different customer site: " + mismatch_sns + ".";
+    }
+    
+    // 2. Auto-default Billing_Mode from Customer_Type when Customer is selected & State is Rental
+    if(sel_cust != null && input.Deployment_State == "Rental")
     {
         c_rec = Customers[ID == sel_cust];
         cust_type = "";
@@ -83,19 +123,17 @@ if(input.ID == null && input.Customer != null)
             input.Billing_Mode = auto_mode;
             
             pm_id = null;
-            if(input.Control_Unit != null)
+            if(kept_cu != null)
             {
-                cu_id = input.Control_Unit;
-                cu_rec = Devices[ID == cu_id];
+                cu_rec = Devices[ID == kept_cu];
                 if(cu_rec != null)
                 {
                     pm_id = cu_rec.Product_Model;
                 }
             }
-            if(pm_id == null && input.Overlay != null)
+            if(pm_id == null && kept_ov != null)
             {
-                ov_id = input.Overlay;
-                ov_rec = Devices[ID == ov_id];
+                ov_rec = Devices[ID == kept_ov];
                 if(ov_rec != null)
                 {
                     pm_id = ov_rec.Product_Model;
@@ -108,7 +146,7 @@ if(input.ID == null && input.Customer != null)
                 if(ri_res.containKey("id"))
                 {
                     input.Rental_Item = ri_res.get("id");
-                    if(auto_mode == "Fixed Monthly" && input.Rental_Rate == null && ri_res.get("rate") != null && ri_res.get("rate") > 0)
+                    if(input.Rental_Rate == null && ri_res.get("rate") != null && ri_res.get("rate") > 0)
                     {
                         input.Rental_Rate = ri_res.get("rate");
                     }
@@ -119,17 +157,29 @@ if(input.ID == null && input.Customer != null)
                 }
             }
             
+            show Rental_Rate;
+            enable Rental_Rate;
+            show Discount;
+            enable Discount;
+            if(input.Discount == null)
+            {
+                input.Discount = 0.00;
+            }
+            
             if(auto_mode == "Fixed Monthly")
             {
-                show Rental_Rate;
-                enable Rental_Rate;
                 show GST_Amount;
                 show Invoice_Amount;
                 if(input.Rental_Rate != null)
                 {
-                    gst_val = (input.Rental_Rate * 0.05).round(2);
+                    taxable_val = input.Rental_Rate - input.Discount;
+                    if(taxable_val < 0)
+                    {
+                        taxable_val = 0.0;
+                    }
+                    gst_val = (taxable_val * 0.05).round(2);
                     input.GST_Amount = gst_val;
-                    input.Invoice_Amount = input.Rental_Rate + gst_val;
+                    input.Invoice_Amount = (taxable_val + gst_val).round(2);
                 }
                 if(input.Deployment_Start_Date != null)
                 {
@@ -142,10 +192,8 @@ if(input.ID == null && input.Customer != null)
             }
             else
             {
-                hide Rental_Rate;
                 hide GST_Amount;
                 hide Invoice_Amount;
-                input.Rental_Rate = null;
                 input.GST_Amount = null;
                 input.Invoice_Amount = null;
                 input.Next_Billing_From = zoho.currentdate;

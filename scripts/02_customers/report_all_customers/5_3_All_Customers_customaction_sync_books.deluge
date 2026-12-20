@@ -1,0 +1,76 @@
+void sync_customers_from_books(Customers selected_customers)
+{
+    // ==============================================================================
+    // Module Name  : Customers (Report Link Name: All_Customers)
+    // Script Type  : Report Custom Action Function (Namespace: customers_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Sync from Zoho Books
+    // File Path    : scripts/02_customers/report_all_customers/5_3_All_Customers_customaction_sync_books.deluge
+    // Fields Used  : [ID, Customer_ID, Customer_Name, Customer_Type, Billing_Address]
+    // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+    // Purpose      : Refreshes Customer_Name, Customer_Type, and formatted
+    //                Billing_Address from Zoho Books by Customer_ID for selected
+    //                rows so address/GSTIN/name edits in Books stay synchronized.
+    // Optimization : Single cached org_id lookup outside loop; direct PK Books fetch.
+    // ==============================================================================
+    sel_count = 0;
+    updated_count = 0;
+    try
+    {
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            info org_res.get("_error").toString();
+        }
+        else
+        {
+            org_id = org_res.get("org_id").toString().trim();
+            if(org_id != "")
+            {
+                for each c_rec in selected_customers
+                {
+                    sel_count = sel_count + 1;
+                    if(c_rec.Customer_ID != null)
+                    {
+                        b_id_str = "" + c_rec.Customer_ID;
+                        resp = zoho.books.getRecordsByID("contacts", org_id, b_id_str);
+                        if(resp != null && resp.get("code") == 0 && resp.get("contact") != null)
+                        {
+                            full_contact = resp.get("contact");
+                            new_name = "";
+                            if(full_contact.get("contact_name") != null)
+                            {
+                                new_name = full_contact.get("contact_name").toString().trim();
+                            }
+                            new_type = "Individual";
+                            if(full_contact.get("customer_sub_type") == "business")
+                            {
+                                new_type = "Business";
+                            }
+                            new_addr = thisapp.format_books_billing_address(full_contact, full_contact.get("billing_address"));
+                            
+                            if(new_name != "" && c_rec.Customer_Name != new_name)
+                            {
+                                c_rec.Customer_Name = new_name;
+                            }
+                            if(c_rec.Customer_Type != new_type)
+                            {
+                                c_rec.Customer_Type = new_type;
+                            }
+                            if(new_addr != "" && c_rec.Billing_Address != new_addr)
+                            {
+                                c_rec.Billing_Address = new_addr;
+                            }
+                            updated_count = updated_count + 1;
+                        }
+                    }
+                }
+            }
+        }
+        openUrl("#Report:All_Customers", "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("sync_customers_from_books", "scripts/02_customers/report_all_customers/5_3_All_Customers_customaction_sync_books.deluge", "All_Customers -> Sync from Zoho Books", "" + e.lineNo, "" + e.type, "" + e.message, "selected=" + sel_count + " | updated=" + updated_count);
+        info err_log;
+    }
+}

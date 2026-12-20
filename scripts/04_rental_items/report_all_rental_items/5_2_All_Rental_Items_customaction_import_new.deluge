@@ -1,0 +1,182 @@
+void import_new_rental_items()
+{
+    // ==============================================================================
+    // Module Name  : Rental Items (Report Link Name: All_Rental_Items)
+    // Script Type  : Report Custom Action Function (Namespace: rental_items_actions)
+    // Trigger Hook : Report Actions -> Report Header -> Sync New from Books
+    // File Path    : scripts/04_rental_items/report_all_rental_items/5_2_All_Rental_Items_customaction_import_new.deluge
+    // Fields Used  : [Item_Name, Rental_Item_ID, Billing_Mode, Rate, HSN_SAC, Product_Model, Description]
+    // Cross-Forms  : [Rental_Items, Product_Models, App_Settings] (Zoho Books API)
+    // Purpose      : One-click header import that pulls all active Zoho Books items
+    //                starting with "Rental" not yet onboarded (checked by Rental_Item_ID
+    //                and Item_Name), derives Billing_Mode and Product_Model, and inserts
+    //                missing Rental_Items records without needing a separate bulk form.
+    // Optimization : Cached org_id, 1 existing Rental_Items scan, 1 Product_Models scan.
+    // ==============================================================================
+    inserted_count = 0;
+    try
+    {
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            info org_res.get("_error").toString();
+        }
+        else
+        {
+            org_id = org_res.get("org_id").toString().trim();
+            if(org_id != "")
+            {
+                existing_ids = list();
+                existing_names = list();
+                for each r_rec in Rental_Items[ID != null]
+                {
+                    if(r_rec.Rental_Item_ID != null && r_rec.Rental_Item_ID.trim() != "")
+                    {
+                        existing_ids.add(r_rec.Rental_Item_ID.trim());
+                    }
+                    if(r_rec.Item_Name != null && r_rec.Item_Name.trim() != "")
+                    {
+                        existing_names.add(r_rec.Item_Name.trim().toLowerCase());
+                    }
+                }
+                
+                pm_ids = list();
+                pm_lower_map = map();
+                for each pm in Product_Models[ID != null]
+                {
+                    if(pm.Product_Model_Name != null && pm.Product_Model_Name.trim() != "")
+                    {
+                        pm_ids.add(pm.ID);
+                        pm_lower_map.put(pm.ID, pm.Product_Model_Name.trim().toLowerCase());
+                    }
+                }
+                
+                page_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+                has_more = true;
+                for each page_no in page_slots
+                {
+                    if(!has_more)
+                    {
+                        break;
+                    }
+                    query_params = "filter_by=Status.Active&per_page=200&page=" + page_no;
+                    books_resp = zoho.books.getRecords("items", org_id, query_params);
+                    if(books_resp != null && books_resp.get("code") == 0)
+                    {
+                        books_items = books_resp.get("items");
+                        if(books_items != null)
+                        {
+                            for each itm in books_items
+                            {
+                                itm_name = itm.get("name");
+                                itm_status = itm.get("status");
+                                itm_id_str = "";
+                                if(itm.get("item_id") != null)
+                                {
+                                    itm_id_str = itm.get("item_id").toString().trim();
+                                }
+                                if(itm_name != null && itm_name.trim() != "" && itm_status == "active" && itm_id_str != "")
+                                {
+                                    clean_name = itm_name.trim();
+                                    lower_name = clean_name.toLowerCase();
+                                    if(lower_name.startsWith("rental") && !existing_ids.contains(itm_id_str) && !existing_names.contains(lower_name))
+                                    {
+                                        b_mode = "";
+                                        if(lower_name.contains("daily"))
+                                        {
+                                            b_mode = "Pay Per Use";
+                                        }
+                                        else if(lower_name.contains("monthly"))
+                                        {
+                                            b_mode = "Fixed Monthly";
+                                        }
+                                        
+                                        if(b_mode != "")
+                                        {
+                                            itm_rate = 0.0;
+                                            if(itm.get("rate") != null)
+                                            {
+                                                itm_rate = itm.get("rate").toDecimal();
+                                            }
+                                            itm_hsn = "";
+                                            if(itm.get("hsn_or_sac") != null)
+                                            {
+                                                itm_hsn = itm.get("hsn_or_sac").toString().trim();
+                                            }
+                                            itm_desc = "";
+                                            if(itm.get("description") != null)
+                                            {
+                                                itm_desc = itm.get("description").toString().trim();
+                                            }
+                                            
+                                            best_pm_id = null;
+                                            best_pm_len = 0;
+                                            for each p_id in pm_ids
+                                            {
+                                                pm_l = pm_lower_map.get(p_id);
+                                                if(lower_name.contains(pm_l) && pm_l.length() > best_pm_len)
+                                                {
+                                                    best_pm_len = pm_l.length();
+                                                    best_pm_id = p_id;
+                                                }
+                                            }
+                                            
+                                            if(best_pm_id != null)
+                                            {
+                                                insert into Rental_Items
+                                                [
+                                                    Item_Name = clean_name
+                                                    Rental_Item_ID = itm_id_str
+                                                    Billing_Mode = b_mode
+                                                    Rate = itm_rate
+                                                    HSN_SAC = itm_hsn
+                                                    Product_Model = best_pm_id
+                                                    Description = itm_desc
+                                                ];
+                                            }
+                                            else
+                                            {
+                                                insert into Rental_Items
+                                                [
+                                                    Item_Name = clean_name
+                                                    Rental_Item_ID = itm_id_str
+                                                    Billing_Mode = b_mode
+                                                    Rate = itm_rate
+                                                    HSN_SAC = itm_hsn
+                                                    Description = itm_desc
+                                                ];
+                                            }
+                                            existing_ids.add(itm_id_str);
+                                            existing_names.add(lower_name);
+                                            inserted_count = inserted_count + 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        
+                        page_ctx = books_resp.get("page_context");
+                        if(page_ctx != null && page_ctx.get("has_more_page") != null)
+                        {
+                            has_more = (page_ctx.get("has_more_page") == true || page_ctx.get("has_more_page").toString() == "true");
+                        }
+                        else
+                        {
+                            has_more = false;
+                        }
+                    }
+                    else
+                    {
+                        has_more = false;
+                    }
+                }
+            }
+        }
+        openUrl("#Report:All_Rental_Items", "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("import_new_rental_items", "scripts/04_rental_items/report_all_rental_items/5_2_All_Rental_Items_customaction_import_new.deluge", "All_Rental_Items -> Sync New from Books", "" + e.lineNo, "" + e.type, "" + e.message, "inserted=" + inserted_count);
+        info err_log;
+    }
+}

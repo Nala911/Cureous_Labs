@@ -1,0 +1,24 @@
+// ==============================================================================
+// Module Name  : Customers (Form Link Name: Customers)
+// Script Type  : Form Workflow (On Delete -> Validate)
+// Trigger Hook : Deleted -> Form Actions -> On Validate
+// File Path    : scripts/02_customers/6_Customers_ondelete.deluge
+// Fields Used  : [ID, Customer_Name]
+// Cross-Forms  : [Devices, Deployments, Billing_Logs]
+// Purpose      : Prevents deleting a Customer record that still holds custody
+//                devices or historical Deployments / Billing Logs.
+// Optimization : Uses indexed count() queries with pre-assigned ID variable.
+// ==============================================================================
+
+if(input.ID != null)
+{
+    c_id = input.ID;
+    dev_cnt = Devices[Current_Customer == c_id].count();
+    dep_cnt = Deployments[Customer == c_id].count();
+    bill_cnt = Billing_Logs[Customer == c_id].count();
+    if(dev_cnt > 0 || dep_cnt > 0 || bill_cnt > 0)
+    {
+        alert "Deletion Blocked:\n\nCustomer '" + input.Customer_Name + "' cannot be deleted while linked records exist (Devices: " + dev_cnt + ", Deployments: " + dep_cnt + ", Billing Logs: " + bill_cnt + ").";
+        cancel delete;
+    }
+}

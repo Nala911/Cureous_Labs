@@ -220,21 +220,26 @@ if(input.ID == null)
         hide Next_Billing_Period;
     }
     
-    // Filter Control Unit & Overlay options to Ready Condition & Available in Stock / Idle with Customer (1 combined query)
+    // Filter Control Unit & Overlay options to Ready Condition & Available in Stock / Customer's Idle (sorted, 1 combined query)
     pre_cu = input.Control_Unit;
     pre_ov = input.Overlay;
+    cust_scope = input.Customer;
     
     ready_cu_ids = list();
     ready_ov_ids = list();
-    for each ready_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")]
+    for each ready_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
     {
-        if(ready_dev.Device_Type == "Control Unit")
+        is_allowed_idle = (ready_dev.Device_State == "Available in Stock" || cust_scope == null || ready_dev.Current_Customer == cust_scope || ready_dev.ID == pre_cu || ready_dev.ID == pre_ov);
+        if(is_allowed_idle)
         {
-            ready_cu_ids.add(ready_dev.ID);
-        }
-        else if(ready_dev.Device_Type == "Overlay")
-        {
-            ready_ov_ids.add(ready_dev.ID);
+            if(ready_dev.Device_Type == "Control Unit")
+            {
+                ready_cu_ids.add(ready_dev.ID);
+            }
+            else if(ready_dev.Device_Type == "Overlay")
+            {
+                ready_ov_ids.add(ready_dev.ID);
+            }
         }
     }
     

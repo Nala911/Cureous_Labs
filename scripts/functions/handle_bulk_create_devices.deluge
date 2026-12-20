@@ -57,64 +57,27 @@ string handle_bulk_create_devices(string device_rows_text, string raw_serials)
             r_stage = parts.get(4).toString();
             r_off_id = parts.get(5).toLong();
             
+            off_val = null;
             if(r_off_id != 0)
             {
-                if(r_stage == "6 - Ready Condition")
-                {
-                    insert into Devices
-                    [
-                        Serial_Number = r_sn
-                        Device_Type = r_type
-                        Product_Model = r_pm_id
-                        Lot = r_lot_id
-                        Device_Stage = r_stage
-                        Device_State = "Available in Stock"
-                        Current_Office = r_off_id
-                        Mfg_Date = zoho.currentdate
-                    ]
-                }
-                else
-                {
-                    insert into Devices
-                    [
-                        Serial_Number = r_sn
-                        Device_Type = r_type
-                        Product_Model = r_pm_id
-                        Lot = r_lot_id
-                        Device_Stage = r_stage
-                        Device_State = "Available in Stock"
-                        Current_Office = r_off_id
-                    ]
-                }
+                off_val = r_off_id;
             }
-            else
+            mfg_val = null;
+            if(r_stage == "6 - Ready Condition")
             {
-                if(r_stage == "6 - Ready Condition")
-                {
-                    insert into Devices
-                    [
-                        Serial_Number = r_sn
-                        Device_Type = r_type
-                        Product_Model = r_pm_id
-                        Lot = r_lot_id
-                        Device_Stage = r_stage
-                        Device_State = "Available in Stock"
-                        Mfg_Date = zoho.currentdate
-                    ]
-                }
-                else
-                {
-                    insert into Devices
-                    [
-                        Serial_Number = r_sn
-                        Device_Type = r_type
-                        Product_Model = r_pm_id
-                        Lot = r_lot_id
-                        Device_Stage = r_stage
-                        Device_State = "Available in Stock"
-                    ]
-                }
+                mfg_val = zoho.currentdate;
             }
+            insert into Devices
+            [
+                Serial_Number = r_sn
+                Device_Type = r_type
+                Product_Model = r_pm_id
+                Lot = r_lot_id
+                Device_Stage = r_stage
+                Device_State = "Available in Stock"
+                Current_Office = off_val
+                Mfg_Date = mfg_val
+            ];
         }
     }
     catch (e)

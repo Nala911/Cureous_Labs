@@ -34,7 +34,8 @@ else
     input.Billing_Mode_Filter = "";
 }
 
-// 1. Capture URL pre-selected Deployment IDs before clearing UI choices
+// 1. Capture URL pre-selected Deployment IDs & Customer before clearing UI choices
+url_cust_id = input.Customer;
 pre_ids = list();
 if(input.Deployments != null)
 {
@@ -56,7 +57,7 @@ if(cust_ids.size() > 0)
 }
 
 // 3. Normalize URL pre-selected Deployment IDs & resolve Customer / Billing_Mode
-resolved_cust_id = input.Customer;
+resolved_cust_id = url_cust_id;
 norm_pre_ids = list();
 if(pre_ids.size() > 0)
 {
@@ -185,13 +186,10 @@ if(is_ready)
             kept_ids.add(pid);
         }
     }
-    if(kept_ids.size() == 0)
+    clear Deployments;
+    if(eligible_ids.size() > 0)
     {
-        clear Deployments;
-        if(eligible_ids.size() > 0)
-        {
-            Deployments:ui.add(eligible_ids);
-        }
+        Deployments:ui.add(eligible_ids);
     }
     input.Deployments = kept_ids;
 }

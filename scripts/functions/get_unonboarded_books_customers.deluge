@@ -28,9 +28,21 @@ list get_unonboarded_books_customers()
             return names_list;
         }
         
-        existing_customers = Customers[ID != null].Customer_Name.getAll();
-        
         // Paginate up to 20 pages x 200 contacts = 4,000 active Books customers
+        existing_ids = list();
+        existing_names = list();
+        for each c_rec in Customers[ID != null]
+        {
+            if(c_rec.Customer_ID != null)
+            {
+                existing_ids.add(c_rec.Customer_ID.toString());
+            }
+            if(c_rec.Customer_Name != null && c_rec.Customer_Name.trim() != "")
+            {
+                existing_names.add(c_rec.Customer_Name.trim().toLowerCase());
+            }
+        }
+        
         page_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
         has_more = true;
         err_out = "";
@@ -52,9 +64,18 @@ list get_unonboarded_books_customers()
                     for each contact in books_contacts
                     {
                         c_name = contact.get("contact_name");
-                        if(c_name != null && c_name != "" && !existing_customers.contains(c_name) && !names_list.contains(c_name))
+                        c_id_str = "";
+                        if(contact.get("contact_id") != null)
                         {
-                            names_list.add(c_name);
+                            c_id_str = contact.get("contact_id").toString();
+                        }
+                        if(c_name != null && c_name.trim() != "")
+                        {
+                            clean_nm = c_name.trim();
+                            if((c_id_str == "" || !existing_ids.contains(c_id_str)) && !existing_names.contains(clean_nm.toLowerCase()) && !names_list.contains(clean_nm))
+                            {
+                                names_list.add(clean_nm);
+                            }
                         }
                     }
                 }

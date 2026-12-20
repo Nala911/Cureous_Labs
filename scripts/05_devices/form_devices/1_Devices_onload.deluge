@@ -64,7 +64,6 @@ else
     // 4. EDIT Mode: Hide Bulk_Mode toggle; Serial Number and Product Model are immutable
     hide Bulk_Mode;
     disable Serial_Number;
-    disable Serial_Number;
     disable Product_Model;
     
     // Lot remains editable in Edit mode so technicians can reassign if needed

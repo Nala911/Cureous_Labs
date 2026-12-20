@@ -29,7 +29,19 @@ list get_unonboarded_books_items()
             return item_names;
         }
         
-        existing_items = Rental_Items[ID != null].Item_Name.getAll();
+        existing_ids = list();
+        existing_names = list();
+        for each r_rec in Rental_Items[ID != null]
+        {
+            if(r_rec.Rental_Item_ID != null && r_rec.Rental_Item_ID.trim() != "")
+            {
+                existing_ids.add(r_rec.Rental_Item_ID.trim());
+            }
+            if(r_rec.Item_Name != null && r_rec.Item_Name.trim() != "")
+            {
+                existing_names.add(r_rec.Item_Name.trim().toLowerCase());
+            }
+        }
         
         page_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
         has_more = true;
@@ -53,10 +65,15 @@ list get_unonboarded_books_items()
                     {
                         itm_name = itm.get("name");
                         itm_status = itm.get("status");
+                        itm_id_str = "";
+                        if(itm.get("item_id") != null)
+                        {
+                            itm_id_str = itm.get("item_id").toString().trim();
+                        }
                         if(itm_name != null && itm_name.trim() != "" && itm_status == "active")
                         {
                             clean_name = itm_name.trim();
-                            if(clean_name.toLowerCase().startsWith("rental") && !existing_items.contains(clean_name) && !item_names.contains(clean_name))
+                            if(clean_name.toLowerCase().startsWith("rental") && (itm_id_str == "" || !existing_ids.contains(itm_id_str)) && !existing_names.contains(clean_name.toLowerCase()) && !item_names.contains(clean_name))
                             {
                                 item_names.add(clean_name);
                             }

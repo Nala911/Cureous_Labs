@@ -6,10 +6,11 @@
 // Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
 // Purpose      : Smart-defaults Billing_Mode_Filter for the chosen Customer, loads
-//                ONLY that Customer + Billing Mode's Deployments, resets stale
-//                Device_Usages, locks Billing_Action for Pay Per Use, and shows
-//                Validation only when errors exist.
-// Optimization : Single DB mode scan per Customer change; delegates to typed helpers.
+//                ONLY that Customer + Billing Mode's Deployments in one DB pass,
+//                resets stale Device_Usages, locks Billing_Action for Pay Per Use,
+//                and shows Validation only when errors exist.
+// Optimization : Single DB query per Customer change (eliminates redundant fetch);
+//                delegates validation & formatting to typed helpers.
 // ==============================================================================
 
 sel_list = list();
@@ -32,28 +33,42 @@ if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "F
 
 kept_ids = list();
 eff_mode = "";
+fm_ids = list();
+fm_due_ids = list();
+ppu_ids = list();
+ppu_due_ids = list();
 
 if(input.Customer != null)
 {
     c_id = input.Customer;
-    has_fm = false;
-    has_ppu = false;
+    today_dt = zoho.currentdate;
     has_sel_in_cur_mode = false;
-    for each m_dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == c_id]
+    for each m_dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == c_id] sort by Next_Billing_From asc
     {
+        is_row_due = (m_dep.Next_Billing_From <= today_dt);
         if(m_dep.Billing_Mode == "Fixed Monthly")
         {
-            has_fm = true;
+            fm_ids.add(m_dep.ID);
+            if(is_row_due)
+            {
+                fm_due_ids.add(m_dep.ID);
+            }
         }
         else if(m_dep.Billing_Mode == "Pay Per Use")
         {
-            has_ppu = true;
+            ppu_ids.add(m_dep.ID);
+            if(is_row_due)
+            {
+                ppu_due_ids.add(m_dep.ID);
+            }
         }
         if(cur_mode != "" && m_dep.Billing_Mode == cur_mode && sel_list.contains(m_dep.ID))
         {
             has_sel_in_cur_mode = true;
         }
     }
+    has_fm = (fm_ids.size() > 0);
+    has_ppu = (ppu_ids.size() > 0);
     if(has_sel_in_cur_mode)
     {
         eff_mode = cur_mode;
@@ -94,7 +109,29 @@ else
 if(input.Customer != null && eff_mode != "")
 {
     is_due = (input.Show_Due_Only == true);
-    eligible_ids = thisapp.get_pending_deployment_ids(input.Customer, eff_mode, is_due);
+    eligible_ids = list();
+    if(eff_mode == "Fixed Monthly")
+    {
+        if(is_due)
+        {
+            eligible_ids = fm_due_ids;
+        }
+        else
+        {
+            eligible_ids = fm_ids;
+        }
+    }
+    else if(eff_mode == "Pay Per Use")
+    {
+        if(is_due)
+        {
+            eligible_ids = ppu_due_ids;
+        }
+        else
+        {
+            eligible_ids = ppu_ids;
+        }
+    }
     enable Deployments;
     clear Deployments;
     if(eligible_ids.size() > 0)

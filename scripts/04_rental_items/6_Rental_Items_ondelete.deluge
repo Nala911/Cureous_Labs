@@ -1,0 +1,23 @@
+// ==============================================================================
+// Module Name  : Rental Items (Form Link Name: Rental_Items)
+// Script Type  : Form Workflow (On Delete -> Validate)
+// Trigger Hook : Deleted -> Form Actions -> On Validate
+// File Path    : scripts/04_rental_items/6_Rental_Items_ondelete.deluge
+// Fields Used  : [ID, Item_Name]
+// Cross-Forms  : [Deployments, Billing_Logs]
+// Purpose      : Prevents deleting a Rental Item referenced by existing
+//                Deployments or historical Billing Logs.
+// Optimization : Uses indexed count() queries with pre-assigned ID variable.
+// ==============================================================================
+
+if(input.ID != null)
+{
+    ri_id = input.ID;
+    dep_cnt = Deployments[Rental_Item == ri_id].count();
+    bill_cnt = Billing_Logs[Rental_Item == ri_id].count();
+    if(dep_cnt > 0 || bill_cnt > 0)
+    {
+        alert "Deletion Blocked:\n\nRental Item '" + input.Item_Name + "' cannot be deleted while referenced by historical records (Deployments: " + dep_cnt + ", Billing Logs: " + bill_cnt + ").";
+        cancel delete;
+    }
+}

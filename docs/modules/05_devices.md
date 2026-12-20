@@ -132,6 +132,12 @@
 - **Plain English Logic**:
   - Step 1: Redirect cleanly to `All_Devices` report view (`openUrl("#Report:All_Devices", "same window");`), returning user to master asset register.
 
+### Workflow 5: On Record Deletion Validate
+- **File**: `scripts/05_devices/form_devices/6_Devices_ondelete.deluge`
+- **Trigger**: Deleted -> Form Actions -> On Validate
+- **Plain English Logic**:
+  - Step 1: Blocks deletion via `cancel delete` if `Device_State` is `"Rentally Active"` / `"Active in Demo"`, or if any `Deployments` record references the device as `Control_Unit` or `Overlay`.
+
 ---
 
 ## 4. Stateless Bulk Action Utilities & Report Custom Actions

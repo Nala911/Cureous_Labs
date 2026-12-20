@@ -1,0 +1,28 @@
+// ==============================================================================
+// Module Name  : Devices (Form Link Name: Devices)
+// Script Type  : Form Workflow (On Delete -> Validate)
+// Trigger Hook : Deleted -> Form Actions -> On Validate
+// File Path    : scripts/05_devices/form_devices/6_Devices_ondelete.deluge
+// Fields Used  : [ID, Serial_Number, Device_State]
+// Cross-Forms  : [Deployments]
+// Purpose      : Blocks deletion of actively deployed devices or any unit
+//                referenced in Deployments history so asset & audit trails stay intact.
+// Optimization : Uses indexed OR count() query with pre-assigned ID variable.
+// ==============================================================================
+
+if(input.Device_State == "Rentally Active" || input.Device_State == "Active in Demo")
+{
+    alert "Deletion Blocked:\n\nDevice '" + input.Serial_Number + "' is currently '" + input.Device_State + "'. Close or swap its active deployment first.";
+    cancel delete;
+}
+
+if(input.ID != null)
+{
+    d_id = input.ID;
+    dep_cnt = Deployments[Control_Unit == d_id || Overlay == d_id].count();
+    if(dep_cnt > 0)
+    {
+        alert "Deletion Blocked:\n\nDevice '" + input.Serial_Number + "' is referenced in " + dep_cnt + " Deployment record(s) and cannot be deleted.";
+        cancel delete;
+    }
+}

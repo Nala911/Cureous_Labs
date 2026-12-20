@@ -22,7 +22,6 @@ void open_mark_deployments_billed(Deployments selected_deployments)
         group_counts = map();
         group_cust = map();
         group_mode = map();
-        group_ids_csv = map();
         
         for each dep in selected_deployments
         {
@@ -36,14 +35,11 @@ void open_mark_deployments_billed(Deployments selected_deployments)
                     group_counts.put(g_key, 1);
                     group_cust.put(g_key, dep.Customer);
                     group_mode.put(g_key, dep.Billing_Mode);
-                    group_ids_csv.put(g_key, "" + dep.ID);
                 }
                 else
                 {
                     prev_c = group_counts.get(g_key);
                     group_counts.put(g_key, prev_c + 1);
-                    prev_ids = group_ids_csv.get(g_key);
-                    group_ids_csv.put(g_key, prev_ids + "," + dep.ID);
                 }
             }
         }
@@ -68,10 +64,20 @@ void open_mark_deployments_billed(Deployments selected_deployments)
         }
         else
         {
-            dom_ids = group_ids_csv.get(best_key);
+            dom_id_list = list();
+            for each dep in selected_deployments
+            {
+                if(dep.Next_Billing_From != null && dep.Deployment_State != "Demo" && dep.Customer != null && (dep.Billing_Mode == "Fixed Monthly" || dep.Billing_Mode == "Pay Per Use"))
+                {
+                    if((dep.Customer + "::" + dep.Billing_Mode) == best_key && !dom_id_list.contains(dep.ID))
+                    {
+                        dom_id_list.add(dep.ID);
+                    }
+                }
+            }
             dom_cust = group_cust.get(best_key);
             dom_mode_enc = group_mode.get(best_key).replaceAll(" ", "%20");
-            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + dom_ids + "&Customer=" + dom_cust + "&Billing_Mode_Filter=" + dom_mode_enc + "&Return_Report=All_Deployments", "same window");
+            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + dom_id_list + "&Customer=" + dom_cust + "&Billing_Mode_Filter=" + dom_mode_enc + "&Return_Report=All_Deployments", "same window");
         }
     }
     catch (e)

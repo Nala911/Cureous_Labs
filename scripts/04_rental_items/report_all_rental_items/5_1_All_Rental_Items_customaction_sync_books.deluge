@@ -1,0 +1,119 @@
+void sync_rental_items_from_books(Rental_Items selected_items)
+{
+    // ==============================================================================
+    // Module Name  : Rental Items (Report Link Name: All_Rental_Items)
+    // Script Type  : Report Custom Action Function (Namespace: rental_items_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Sync from Zoho Books
+    // File Path    : scripts/04_rental_items/report_all_rental_items/5_1_All_Rental_Items_customaction_sync_books.deluge
+    // Fields Used  : [ID, Rental_Item_ID, Item_Name, Rate, HSN_SAC, Description, Product_Model]
+    // Cross-Forms  : [Rental_Items, Product_Models, App_Settings] (Zoho Books API)
+    // Purpose      : Refreshes Item_Name, Rate, HSN_SAC, Description, and missing
+    //                Product_Model from Zoho Books by Rental_Item_ID for selected
+    //                rows so catalog price/SAC/title edits stay in sync.
+    // Optimization : Pre-loads Product_Models map once; single org_id lookup.
+    // ==============================================================================
+    sel_count = 0;
+    updated_count = 0;
+    try
+    {
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            info org_res.get("_error").toString();
+        }
+        else
+        {
+            org_id = org_res.get("org_id").toString().trim();
+            if(org_id != "")
+            {
+                pm_ids = list();
+                pm_lower_map = map();
+                for each pm in Product_Models[ID != null]
+                {
+                    if(pm.Product_Model_Name != null && pm.Product_Model_Name.trim() != "")
+                    {
+                        pm_ids.add(pm.ID);
+                        pm_lower_map.put(pm.ID, pm.Product_Model_Name.trim().toLowerCase());
+                    }
+                }
+                
+                for each ri in selected_items
+                {
+                    sel_count = sel_count + 1;
+                    if(ri.Rental_Item_ID != null && ri.Rental_Item_ID.trim() != "")
+                    {
+                        b_id_str = ri.Rental_Item_ID.trim();
+                        resp = zoho.books.getRecordsByID("items", org_id, b_id_str);
+                        if(resp != null && resp.get("code") == 0 && resp.get("item") != null)
+                        {
+                            full_item = resp.get("item");
+                            new_name = "";
+                            if(full_item.get("name") != null)
+                            {
+                                new_name = full_item.get("name").toString().trim();
+                            }
+                            new_rate = ri.Rate;
+                            if(full_item.get("rate") != null)
+                            {
+                                new_rate = full_item.get("rate").toDecimal();
+                            }
+                            new_hsn = "";
+                            if(full_item.get("hsn_or_sac") != null)
+                            {
+                                new_hsn = full_item.get("hsn_or_sac").toString().trim();
+                            }
+                            new_desc = "";
+                            if(full_item.get("description") != null)
+                            {
+                                new_desc = full_item.get("description").toString().trim();
+                            }
+                            
+                            if(new_name != "" && ri.Item_Name != new_name)
+                            {
+                                ri.Item_Name = new_name;
+                            }
+                            if(new_rate != null && ri.Rate != new_rate)
+                            {
+                                ri.Rate = new_rate;
+                            }
+                            if(ri.HSN_SAC != new_hsn)
+                            {
+                                ri.HSN_SAC = new_hsn;
+                            }
+                            if(ri.Description != new_desc)
+                            {
+                                ri.Description = new_desc;
+                            }
+                            if(ri.Product_Model == null && new_name != "")
+                            {
+                                lower_nm = new_name.toLowerCase();
+                                best_pm_id = null;
+                                best_pm_len = 0;
+                                for each p_id in pm_ids
+                                {
+                                    pm_l = pm_lower_map.get(p_id);
+                                    if(lower_nm.contains(pm_l) && pm_l.length() > best_pm_len)
+                                    {
+                                        best_pm_len = pm_l.length();
+                                        best_pm_id = p_id;
+                                    }
+                                }
+                                if(best_pm_id != null)
+                                {
+                                    ri.Product_Model = best_pm_id;
+                                }
+                            }
+                            updated_count = updated_count + 1;
+                        }
+                    }
+                }
+            }
+        }
+        openUrl("#Report:All_Rental_Items", "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("sync_rental_items_from_books", "scripts/04_rental_items/report_all_rental_items/5_1_All_Rental_Items_customaction_sync_books.deluge", "All_Rental_Items -> Sync from Zoho Books", "" + e.lineNo, "" + e.type, "" + e.message, "selected=" + sel_count + " | updated=" + updated_count);
+        info err_log;
+    }
+}

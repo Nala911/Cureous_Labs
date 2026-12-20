@@ -66,6 +66,12 @@ No manual typing of IDs, customer types, or addresses. All customer asset summar
 - **Plain English Logic**:
   - Step 1: Redirect cleanly to `All_Customers` report.
 
+### Workflow 5: On Record Deletion Validate
+- **File**: `scripts/02_customers/6_Customers_ondelete.deluge`
+- **Trigger**: Deleted -> Form Actions -> On Validate
+- **Plain English Logic**:
+  - Blocks deletion via `cancel delete` if any `Devices` (`Current_Customer`), `Deployments`, or `Billing_Logs` reference the customer.
+
 ---
 
 ## 4. Report Custom Actions (`All_Customers`)
@@ -74,6 +80,8 @@ No manual typing of IDs, customer types, or addresses. All customer asset summar
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Bulk Deploy** | `All_Customers` -> Single Record | Always | `open_bulk_deploy_for_customer(Customers selected_customer)` *(Namespace: `customers_actions`)* | `Bulk_Deploy_Devices` | `scripts/07_deployments/stateless_bulk_deploy/` |
 | **Bill Customer** | `All_Customers` -> Single Record | Always | `open_customer_billing(Customers selected_customer)` *(Namespace: `customers_actions`)* | `Mark_Deployments_Billed` | `scripts/07_deployments/stateless_mark_billed/` |
+| **Sync from Zoho Books** | `All_Customers` -> Multiple Records | Always | `sync_customers_from_books(Customers selected_customers)` *(Namespace: `customers_actions`)* | *None (In-place API sync)* | `scripts/02_customers/report_all_customers/` |
 
 - **Action Function 1 (`Bulk Deploy`)**: `scripts/02_customers/report_all_customers/5_1_All_Customers_customaction_open_bulk_deploy.deluge` — Launches `Bulk_Deploy_Devices` in full `"same window"` view pre-filled with `?Customer=<ID>&Return_Report=All_Customers`.
 - **Action Function 2 (`Bill Customer`)**: `scripts/02_customers/report_all_customers/5_2_All_Customers_customaction_open_customer_billing.deluge` — Launches `Mark_Deployments_Billed` in full `"same window"` view pre-filled with `?Customer=<ID>&Return_Report=All_Customers`.
+- **Action Function 3 (`Sync from Zoho Books`)**: `scripts/02_customers/report_all_customers/5_3_All_Customers_customaction_sync_books.deluge` — Refreshes `Customer_Name`, `Customer_Type`, and `Billing_Address` directly from Zoho Books by `Customer_ID` and reloads `All_Customers`.
