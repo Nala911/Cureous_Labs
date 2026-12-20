@@ -1,0 +1,183 @@
+string format_aligned_grid(list grid_lines)
+{
+    // ==============================================================================
+    // Module Name  : Shared Utilities (Visual-Width Tabular Multi-Line Formatter)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Bulk_Create_Devices, Bulk_Deploy_Devices, and
+    //                Mark_Deployments_Billed row generators & live validators
+    // File Path    : scripts/functions/format_aligned_grid.deluge
+    // Fields Used  : []
+    // Cross-Forms  : [Bulk_Create_Devices, Bulk_Deploy_Devices, Mark_Deployments_Billed]
+    // Purpose      : Normalizes pipe-separated rows into visually aligned vertical
+    //                columns inside Zoho Creator's proportional Multi Line font using
+    //                O(1) character-class width weighting and standard ASCII spaces
+    //                (safe for trim() and Excel copy-paste).
+    // Optimization : Flat scalar maps (zero nested maps); computes visual width once
+    //                per cell via regex length math (well under 5,000 statements).
+    // ==============================================================================
+    out_text = "";
+    try
+    {
+        if(grid_lines == null || grid_lines.isEmpty())
+        {
+            return "";
+        }
+        
+        max_cols = 0;
+        col_widths = map();
+        cell_text_map = map();
+        cell_vis_map = map();
+        row_keys = list();
+        r_seq = 0;
+        
+        // 1. Parse cells and compute calibrated visual widths (1 ASCII space = 10 units)
+        for each raw_line in grid_lines
+        {
+            if(raw_line != null && raw_line.toString().trim() != "")
+            {
+                safe_line = raw_line.toString() + "|_END_";
+                raw_parts = safe_line.toList("|");
+                col_cnt = raw_parts.size() - 1;
+                if(col_cnt > max_cols)
+                {
+                    max_cols = col_cnt;
+                }
+                c_idx = 0;
+                for each p_item in raw_parts
+                {
+                    if(c_idx < col_cnt)
+                    {
+                        cell_txt = p_item.toString().trim();
+                        c_len = cell_txt.length();
+                        n_sp = c_len - cell_txt.replaceAll(" ", "").length();
+                        n_wide = cell_txt.replaceAll("[^MWmw+@%&]", "").length();
+                        n_dig = cell_txt.replaceAll("[^0-9]", "").length();
+                        n_up = cell_txt.replaceAll("[^A-HJ-LN-VXYZ]", "").length();
+                        n_nar = cell_txt.replaceAll("[^iljtfrI.,:;!'()/|-]", "").length();
+                        n_lo = c_len - n_sp - n_wide - n_dig - n_up - n_nar;
+                        vis_w = (n_sp * 10) + (n_nar * 12) + (n_lo * 20) + (n_dig * 20) + (n_up * 24) + (n_wide * 30);
+                        
+                        rc_key = r_seq + "::" + c_idx;
+                        cell_text_map.put(rc_key, cell_txt);
+                        cell_vis_map.put(rc_key, vis_w);
+                        prev_w = 0;
+                        if(col_widths.containKey(c_idx))
+                        {
+                            prev_w = col_widths.get(c_idx);
+                        }
+                        if(vis_w > prev_w)
+                        {
+                            col_widths.put(c_idx, vis_w);
+                        }
+                    }
+                    c_idx = c_idx + 1;
+                }
+                row_keys.add(r_seq);
+                r_seq = r_seq + 1;
+            }
+        }
+        
+        if(max_cols > 15)
+        {
+            max_cols = 15;
+        }
+        idx_seed = list();
+        idx_seed.add(0);
+        idx_seed.add(1);
+        idx_seed.add(2);
+        idx_seed.add(3);
+        idx_seed.add(4);
+        idx_seed.add(5);
+        idx_seed.add(6);
+        idx_seed.add(7);
+        idx_seed.add(8);
+        idx_seed.add(9);
+        idx_seed.add(10);
+        idx_seed.add(11);
+        idx_seed.add(12);
+        idx_seed.add(13);
+        idx_seed.add(14);
+        
+        sp_40 = "                                        ";
+        
+        // 2. Pad each non-final column to its column max visual width (max 120 spaces)
+        for each cur_r in row_keys
+        {
+            line_out = "";
+            for each c_idx in idx_seed
+            {
+                if(c_idx < max_cols)
+                {
+                    rc_key = cur_r + "::" + c_idx;
+                    c_val = "";
+                    c_vis = 0;
+                    if(cell_text_map.containKey(rc_key))
+                    {
+                        c_val = cell_text_map.get(rc_key).toString();
+                    }
+                    if(cell_vis_map.containKey(rc_key))
+                    {
+                        c_vis = cell_vis_map.get(rc_key);
+                    }
+                    if(c_idx < (max_cols - 1))
+                    {
+                        target_w = 0;
+                        if(col_widths.containKey(c_idx))
+                        {
+                            target_w = col_widths.get(c_idx);
+                        }
+                        diff_u = target_w - c_vis;
+                        if(diff_u > 0)
+                        {
+                            need = ((diff_u + 5) / 10).toLong();
+                            if(need > 40)
+                            {
+                                c_val = c_val + sp_40;
+                                need = need - 40;
+                            }
+                            if(need > 40)
+                            {
+                                c_val = c_val + sp_40;
+                                need = need - 40;
+                            }
+                            if(need > 40)
+                            {
+                                need = 40;
+                            }
+                            if(need > 0)
+                            {
+                                c_val = c_val + sp_40.subString(0, need);
+                            }
+                        }
+                    }
+                    if(c_idx == 0)
+                    {
+                        line_out = c_val;
+                    }
+                    else if(c_idx == (max_cols - 1) && c_val == "")
+                    {
+                        line_out = line_out + "  |";
+                    }
+                    else
+                    {
+                        line_out = line_out + "  |  " + c_val;
+                    }
+                }
+            }
+            if(out_text == "")
+            {
+                out_text = line_out;
+            }
+            else
+            {
+                out_text = out_text + "\n" + line_out;
+            }
+        }
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("format_aligned_grid", "scripts/functions/format_aligned_grid.deluge", "Grid Formatting Helper", "" + e.lineNo, "" + e.type, "" + e.message, "");
+        info err_log;
+    }
+    return out_text;
+}

@@ -3,66 +3,25 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Mode -> On User Input
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/2_3_Bulk_Deploy_Devices_onuserinput_billing_mode.deluge
-// Fields Used  : [Deployment_State, Billing_Mode, Deployment_Start_Date,
-//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
-//                 Select_Control_Units, Select_Overlays, Deployment_Rows,
-//                 Customer, Validation]
-// Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
-// Purpose      : Defaults Next_Billing_From/To/Period for the selected Billing_Mode
-//                and switches Deployment_Rows between 2 columns (Pay Per Use) and
-//                3 columns with model defaults (Fixed Monthly) without losing pairs.
+// Fields Used  : [Deployment_State, Billing_Mode, Select_Control_Units,
+//                 Select_Overlays, Deployment_Rows, Customer, Validation]
+// Cross-Forms  : [Devices, Deployments, Customers]
+// Purpose      : Switches Deployment_Rows between 6-column Pay Per Use and
+//                7-column Fixed Monthly (with Monthly_Rate) while preserving
+//                all existing pairings, dates, rates & notes.
 // Optimization : Calls generate_bulk_deployment_rows with sync_with_pickers=false.
 // ==============================================================================
 
-if(input.Deployment_State == "Rental" && input.Billing_Mode != null && input.Billing_Mode != "")
+gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, "", false);
+input.Deployment_Rows = gen_res.get("rows_text");
+if(gen_res.get("show_validation") == "true")
 {
-    show Next_Billing_From;
-    enable Next_Billing_From;
-    show Next_Billing_To;
-    enable Next_Billing_To;
-    hide Next_Billing_Period;
-    
-    if(input.Billing_Mode == "Pay Per Use")
-    {
-        input.Next_Billing_From = zoho.currentdate;
-    }
-    else if(input.Billing_Mode == "Fixed Monthly")
-    {
-        if(input.Deployment_Start_Date != null)
-        {
-            input.Next_Billing_From = input.Deployment_Start_Date;
-        }
-        else
-        {
-            input.Next_Billing_From = zoho.currentdate;
-        }
-    }
-    
-    if(input.Next_Billing_From != null)
-    {
-        b_day = input.Next_Billing_From.getDay();
-        cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, b_day);
-        if(cycle.containKey("_error"))
-        {
-            alert cycle.get("_error");
-        }
-        else if(cycle.containKey("label"))
-        {
-            input.Next_Billing_To = cycle.get("to");
-            input.Next_Billing_Period = cycle.get("label");
-        }
-    }
+    input.Validation = gen_res.get("preview_text");
+    show Validation;
+    disable Validation;
 }
 else
 {
-    hide Next_Billing_From;
-    hide Next_Billing_To;
-    hide Next_Billing_Period;
-    input.Next_Billing_From = null;
-    input.Next_Billing_To = null;
-    input.Next_Billing_Period = null;
+    input.Validation = "";
+    hide Validation;
 }
-
-gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "", false);
-input.Deployment_Rows = gen_res.get("rows_text");
-input.Validation = gen_res.get("preview_text");

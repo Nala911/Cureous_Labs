@@ -5,27 +5,23 @@
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
 // Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date, Return_Report]
 // Cross-Forms  : [Deployments, Customers, Devices, Rental_Items, Billing_Logs]
-// Purpose      : Hides Return_Report and Invoice_Preview by default (shown only for
-//                Dry Run / Create Draft Invoice), disables Validation, defaults
-//                Show_Due_Only to true, Invoice_Date to today, and Billing_Action
-//                to "Mark as Billed" (locked unless single-mode & single-customer
-//                rows are selected), populates pending Customers, enables
-//                Deployments on filter or URL pre-fill, and renders Device_Usages
-//                + Validation.
+// Purpose      : Hides Return_Report, Validation, and Invoice_Preview by default,
+//                enforces strict 1 Customer + 1 Billing Mode selection, smart-defaults
+//                Billing_Mode_Filter on Customer load/pre-fill, populates pending
+//                Deployments, generates aligned Device_Usages, and shows Validation
+//                only when errors exist.
 // Optimization : Delegates batch queries to typed helper functions; uses enable/disable
 //                on Billing_Action without clear/ui.add trigger cascades.
 // ==============================================================================
 
 hide Return_Report;
+hide Validation;
 hide Invoice_Preview;
-disable Validation;
-disable Invoice_Preview;
 
 input.Invoice_Date = zoho.currentdate;
 show Invoice_Date;
 
 input.Billing_Action = "Mark as Billed";
-input.Show_Due_Only = true;
 is_due = true;
 
 eff_mode = "";
@@ -59,55 +55,30 @@ if(cust_ids.size() > 0)
     Customer:ui.add(cust_ids);
 }
 
-// 3. Inspect pre-filled URL rows (single customer vs multi-customer / shared mode)
+// 3. Normalize URL pre-selected Deployment IDs & resolve Customer / Billing_Mode
 resolved_cust_id = input.Customer;
-allow_multi_cust_prefill = false;
-
-if(resolved_cust_id == null && pre_ids.size() > 0)
+norm_pre_ids = list();
+if(pre_ids.size() > 0)
 {
-    common_cust = null;
-    multi_cust = false;
-    common_mode = "";
-    multi_mode = false;
     for each p_dep in Deployments[ID in pre_ids]
     {
-        if(p_dep.Next_Billing_From != null && p_dep.Deployment_State != "Demo")
+        if(p_dep.Next_Billing_From != null && p_dep.Deployment_State != "Demo" && p_dep.Customer != null)
         {
-            if(p_dep.Customer != null && !multi_cust)
+            if(resolved_cust_id == null)
             {
-                if(common_cust == null)
+                resolved_cust_id = p_dep.Customer;
+            }
+            if(p_dep.Customer == resolved_cust_id)
+            {
+                if(eff_mode == "" && (p_dep.Billing_Mode == "Fixed Monthly" || p_dep.Billing_Mode == "Pay Per Use"))
                 {
-                    common_cust = p_dep.Customer;
+                    eff_mode = p_dep.Billing_Mode;
                 }
-                else if(common_cust != p_dep.Customer)
+                if(eff_mode == "" || p_dep.Billing_Mode == eff_mode)
                 {
-                    multi_cust = true;
+                    norm_pre_ids.add(p_dep.ID);
                 }
             }
-            if(p_dep.Billing_Mode != null && p_dep.Billing_Mode != "" && !multi_mode)
-            {
-                if(common_mode == "")
-                {
-                    common_mode = p_dep.Billing_Mode;
-                }
-                else if(common_mode != p_dep.Billing_Mode)
-                {
-                    multi_mode = true;
-                }
-            }
-        }
-    }
-    if(!multi_cust && common_cust != null)
-    {
-        resolved_cust_id = common_cust;
-    }
-    else if(multi_cust)
-    {
-        allow_multi_cust_prefill = true;
-        if(!multi_mode && eff_mode == "" && (common_mode == "Pay Per Use" || common_mode == "Fixed Monthly"))
-        {
-            eff_mode = common_mode;
-            input.Billing_Mode_Filter = common_mode;
         }
     }
 }
@@ -120,40 +91,123 @@ if(resolved_cust_id != null && !cust_ids.contains(resolved_cust_id))
     input.Customer = null;
 }
 
-// 4. Populate Deployments whenever Customer OR Billing_Mode_Filter (or multi-customer pre-fill) is active
-clear Deployments;
-kept_ids = list();
-is_filter_active = (resolved_cust_id != null || eff_mode != "" || allow_multi_cust_prefill);
+// Smart-default Billing_Mode when Customer is set but mode is blank
+if(resolved_cust_id != null && eff_mode == "")
+{
+    has_fm = false;
+    has_ppu = false;
+    for each m_dep in Deployments[Next_Billing_From != null && Deployment_State != "Demo" && Customer == resolved_cust_id]
+    {
+        if(m_dep.Billing_Mode == "Fixed Monthly")
+        {
+            has_fm = true;
+        }
+        else if(m_dep.Billing_Mode == "Pay Per Use")
+        {
+            has_ppu = true;
+        }
+    }
+    if(has_fm && !has_ppu)
+    {
+        eff_mode = "Fixed Monthly";
+    }
+    else if(has_ppu && !has_fm)
+    {
+        eff_mode = "Pay Per Use";
+    }
+    else if(has_fm && has_ppu)
+    {
+        c_rec = Customers[ID == resolved_cust_id];
+        if(c_rec != null && c_rec.Customer_Type == "Business")
+        {
+            eff_mode = "Pay Per Use";
+        }
+        else
+        {
+            eff_mode = "Fixed Monthly";
+        }
+    }
+}
 
-if(is_filter_active)
+if(eff_mode != "" && input.Billing_Mode_Filter != eff_mode)
+{
+    input.Billing_Mode_Filter = eff_mode;
+}
+if(resolved_cust_id != null && input.Customer != resolved_cust_id)
+{
+    input.Customer = resolved_cust_id;
+}
+
+// 4. Filter Deployments only when no pre-selected IDs exist (avoids wiping URL selection)
+kept_ids = list();
+is_ready = (resolved_cust_id != null && eff_mode != "");
+
+if(is_ready)
 {
     enable Deployments;
     eligible_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, is_due);
-    if(eligible_ids.size() > 0)
+    if(norm_pre_ids.size() > 0 && is_due)
     {
-        Deployments:ui.add(eligible_ids);
+        missing_pre = false;
+        for each pid in norm_pre_ids
+        {
+            if(!eligible_ids.contains(pid))
+            {
+                missing_pre = true;
+            }
+        }
+        if(missing_pre)
+        {
+            all_mode_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, false);
+            found_more = false;
+            for each pid in norm_pre_ids
+            {
+                if(!eligible_ids.contains(pid) && all_mode_ids.contains(pid))
+                {
+                    found_more = true;
+                }
+            }
+            if(found_more)
+            {
+                is_due = false;
+                eligible_ids = all_mode_ids;
+            }
+        }
     }
-    for each pid in pre_ids
+    if(input.Show_Due_Only != is_due)
+    {
+        input.Show_Due_Only = is_due;
+    }
+    for each pid in norm_pre_ids
     {
         if(eligible_ids.contains(pid))
         {
             kept_ids.add(pid);
         }
     }
-    input.Deployments = kept_ids;
-    if(resolved_cust_id != null)
+    if(kept_ids.size() == 0)
     {
-        input.Customer = resolved_cust_id;
+        clear Deployments;
+        if(eligible_ids.size() > 0)
+        {
+            Deployments:ui.add(eligible_ids);
+        }
     }
+    input.Deployments = kept_ids;
 }
 else
 {
+    if(input.Show_Due_Only != is_due)
+    {
+        input.Show_Due_Only = is_due;
+    }
+    clear Deployments;
     input.Deployments = kept_ids;
     disable Deployments;
 }
 
-// 5. Generate Device_Usages, enable/disable Billing_Action, and render Validation
-gen_res = thisapp.generate_mark_billed_usages(kept_ids, "", input.Customer, input.Invoice_Date, input.Billing_Action);
+// 5. Generate Device_Usages, lock/unlock Billing_Action, and show Validation only on errors
+gen_res = thisapp.generate_mark_billed_usages(kept_ids, "", resolved_cust_id, eff_mode, input.Invoice_Date, input.Billing_Action);
 input.Device_Usages = gen_res.get("usages_text");
 if(kept_ids.size() > 0)
 {
@@ -164,7 +218,7 @@ else
     disable Device_Usages;
 }
 
-if(gen_res.get("allow_invoice_actions") == "true")
+if(eff_mode == "Fixed Monthly" && kept_ids.size() > 0)
 {
     enable Billing_Action;
 }
@@ -175,9 +229,20 @@ else
 
 input.Invoice_Preview = "";
 hide Invoice_Preview;
-input.Validation = gen_res.get("validation_html");
 
-// 6. Alert only if zero pending customers exist, pre-filled customer has none, or URL IDs were skipped
+if(gen_res.get("show_validation") == "true")
+{
+    input.Validation = gen_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
+}
+
+// 6. Alert only if zero pending customers exist or requested Customer has no pending cycles
 if(cust_ids.size() == 0)
 {
     alert "No deployments currently have a pending billing period.";
@@ -185,12 +250,4 @@ if(cust_ids.size() == 0)
 else if(customer_not_pending)
 {
     alert "The selected customer currently has no deployments with a pending unbilled period.";
-}
-else if(pre_ids.size() > 0)
-{
-    skipped_count = pre_ids.size() - kept_ids.size();
-    if(skipped_count > 0)
-    {
-        alert "Excluded " + skipped_count + " deployment(s) (not due yet, Demo, or already billed — uncheck 'Show Due Only?' if billing a future period).";
-    }
 }

@@ -3,10 +3,10 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Invoice_Date -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_7_Mark_Deployments_Billed_onuserinput_invoice_date.deluge
-// Fields Used  : [Deployments, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
+// Fields Used  : [Deployments, Billing_Mode_Filter, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
-// Purpose      : Updates Validation and (when Dry Run or Create Draft Invoice is
-//                selected) the Invoice Date inside Invoice_Preview live.
+// Purpose      : Updates Invoice_Preview live when Fixed Monthly Dry Run / Draft
+//                is active and refreshes error-only Validation visibility.
 // Optimization : Copies Deployments to typed list; delegates to validator.
 // ==============================================================================
 
@@ -22,10 +22,15 @@ if(input.Deployments != null)
     }
 }
 
-val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, input.Invoice_Date, input.Billing_Action);
-input.Validation = val_res.get("validation_html");
+eff_mode = "";
+if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
+{
+    eff_mode = input.Billing_Mode_Filter;
+}
 
-if(input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice")
+val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, eff_mode, input.Invoice_Date, input.Billing_Action);
+
+if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0 && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))
 {
     show Invoice_Preview;
     disable Invoice_Preview;
@@ -35,4 +40,16 @@ else
 {
     input.Invoice_Preview = "";
     hide Invoice_Preview;
+}
+
+if(val_res.get("show_validation") == "true")
+{
+    input.Validation = val_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
 }

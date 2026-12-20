@@ -1,0 +1,72 @@
+// ==============================================================================
+// Module Name  : Mark Deployments Billed (Form Link Name: Mark_Deployments_Billed)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Device_Usages -> On User Input
+// File Path    : scripts/07_deployments/stateless_mark_billed/2_6_Mark_Deployments_Billed_onuserinput_device_usages.deluge
+// Fields Used  : [Deployments, Billing_Mode_Filter, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
+// Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
+// Purpose      : Validates manual edits to From, To, Rental Rate, and Discount,
+//                auto-recalculates GST (5%) & Invoice Amount ONLY when normalized
+//                text actually differs (prevents re-trigger loading loops), updates
+//                Invoice_Preview if visible, and shows Validation only on errors.
+// Optimization : Single validator pass + normalized diff guard against cascades.
+// ==============================================================================
+
+sel_ids = list();
+if(input.Deployments != null)
+{
+    for each d_id in input.Deployments
+    {
+        if(d_id != null)
+        {
+            sel_ids.add(d_id);
+        }
+    }
+}
+
+eff_mode = "";
+if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
+{
+    eff_mode = input.Billing_Mode_Filter;
+}
+
+val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, eff_mode, input.Invoice_Date, input.Billing_Action);
+
+cur_cmp = "";
+if(input.Device_Usages != null)
+{
+    cur_cmp = input.Device_Usages.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+tgt_cmp = "";
+if(val_res.get("usages_text") != null)
+{
+    tgt_cmp = val_res.get("usages_text").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+if(sel_ids.size() > 0 && tgt_cmp != "" && cur_cmp != tgt_cmp)
+{
+    input.Device_Usages = tgt_cmp;
+}
+
+if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0 && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))
+{
+    show Invoice_Preview;
+    disable Invoice_Preview;
+    input.Invoice_Preview = val_res.get("invoice_preview_html");
+}
+else
+{
+    input.Invoice_Preview = "";
+    hide Invoice_Preview;
+}
+
+if(val_res.get("show_validation") == "true")
+{
+    input.Validation = val_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
+}

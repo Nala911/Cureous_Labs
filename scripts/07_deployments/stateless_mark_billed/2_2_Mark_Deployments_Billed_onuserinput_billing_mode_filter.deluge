@@ -5,10 +5,10 @@
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge
 // Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
-// Purpose      : Refreshes eligible Deployments when Billing_Mode_Filter changes,
-//                merges Device_Usages preserving still-selected row edits,
-//                enables/disables Billing_Action cleanly without clear/ui.add
-//                cascades, and refreshes Validation + gated Invoice_Preview.
+// Purpose      : Reloads Deployments strictly matching (Customer + Billing Mode),
+//                switches Device_Usages between Fixed Monthly (7-col) and Pay Per Use
+//                (3-col) formats, locks Billing_Action under Pay Per Use, and shows
+//                Validation only when errors exist.
 // Optimization : Delegates queries & validation to typed standalone functions.
 // ==============================================================================
 
@@ -29,16 +29,15 @@ if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "F
 {
     eff_mode = input.Billing_Mode_Filter;
 }
-has_filter = (input.Customer != null || eff_mode != "");
 
-clear Deployments;
 kept_ids = list();
 
-if(has_filter)
+if(input.Customer != null && eff_mode != "")
 {
     is_due = (input.Show_Due_Only == true);
     eligible_ids = thisapp.get_pending_deployment_ids(input.Customer, eff_mode, is_due);
     enable Deployments;
+    clear Deployments;
     if(eligible_ids.size() > 0)
     {
         Deployments:ui.add(eligible_ids);
@@ -54,12 +53,33 @@ if(has_filter)
 }
 else
 {
+    clear Deployments;
     input.Deployments = kept_ids;
     disable Deployments;
 }
 
-gen_res = thisapp.generate_mark_billed_usages(kept_ids, input.Device_Usages, input.Customer, input.Invoice_Date, input.Billing_Action);
-input.Device_Usages = gen_res.get("usages_text");
+prev_usages = "";
+if(kept_ids.size() > 0)
+{
+    prev_usages = input.Device_Usages;
+}
+gen_res = thisapp.generate_mark_billed_usages(kept_ids, prev_usages, input.Customer, eff_mode, input.Invoice_Date, input.Billing_Action);
+
+cur_cmp = "";
+if(input.Device_Usages != null)
+{
+    cur_cmp = input.Device_Usages.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+tgt_cmp = "";
+if(gen_res.get("usages_text") != null)
+{
+    tgt_cmp = gen_res.get("usages_text").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+if(cur_cmp != tgt_cmp)
+{
+    input.Device_Usages = tgt_cmp;
+}
+
 if(kept_ids.size() > 0)
 {
     enable Device_Usages;
@@ -69,7 +89,7 @@ else
     disable Device_Usages;
 }
 
-if(gen_res.get("allow_invoice_actions") == "true")
+if(eff_mode == "Fixed Monthly" && kept_ids.size() > 0)
 {
     enable Billing_Action;
 }
@@ -82,7 +102,7 @@ else
     disable Billing_Action;
 }
 
-if(input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice")
+if(eff_mode == "Fixed Monthly" && kept_ids.size() > 0 && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))
 {
     show Invoice_Preview;
     disable Invoice_Preview;
@@ -94,4 +114,14 @@ else
     hide Invoice_Preview;
 }
 
-input.Validation = gen_res.get("validation_html");
+if(gen_res.get("show_validation") == "true")
+{
+    input.Validation = gen_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
+}

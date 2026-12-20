@@ -1,0 +1,423 @@
+map generate_mark_billed_usages(list deployment_ids, string existing_usages_text, int customer_id, string billing_mode, date invoice_date, string billing_action)
+{
+    // ==============================================================================
+    // Module Name  : Mark Deployments Billed (Editable Billing Grid Generator)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Mark_Deployments_Billed (On Load, Customer,
+    //                Billing_Mode_Filter, Show_Due_Only, Deployments)
+    // File Path    : scripts/functions/generate_mark_billed_usages.deluge
+    // Fields Used  : [Control_Unit, Overlay, Rental_Item, Rental_Rate, Discount, Next_Billing_From, Next_Billing_To, Billing_Mode]
+    // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs, Mark_Deployments_Billed]
+    // Purpose      : Builds and merges aligned editable Device_Usages rows strictly
+    //                for 1 Customer + 1 Billing Mode:
+    //                - Fixed Monthly: Devices | From | To | Rental Rate | Discount | GST | Invoice Amount | Notes
+    //                - Pay Per Use  : Devices | From | To
+    //                Preserves user edits across selection changes and delegates
+    //                validation & conditional Invoice_Preview to validate_mark_billed_usages.
+    // Optimization : Batch queries Deployments & Devices (1 query each), stores scalars
+    //                in typed maps (no DB records in map), and formats via format_aligned_grid.
+    // ==============================================================================
+    result = map();
+    result.put("usages_text", "");
+    result.put("show_validation", "false");
+    result.put("validation_html", "");
+    result.put("invoice_preview_html", "");
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("error_alert", "");
+    result.put("dry_run_summary", "");
+    
+    try
+    {
+        eff_mode = "";
+        if(billing_mode != null)
+        {
+            m_trim = billing_mode.trim();
+            if(m_trim == "Fixed Monthly" || m_trim == "Pay Per Use")
+            {
+                eff_mode = m_trim;
+            }
+        }
+        
+        clean_dep_ids = list();
+        if(deployment_ids != null)
+        {
+            for each raw_id in deployment_ids
+            {
+                if(raw_id != null && !clean_dep_ids.contains(raw_id))
+                {
+                    clean_dep_ids.add(raw_id);
+                }
+            }
+        }
+        
+        if(customer_id == null || eff_mode == "" || clean_dep_ids.size() == 0)
+        {
+            if(eff_mode == "Fixed Monthly")
+            {
+                result.put("usages_text", "Devices | From | To | Rental Rate | Discount | GST | Invoice Amount | Notes");
+            }
+            else if(eff_mode == "Pay Per Use")
+            {
+                result.put("usages_text", "Devices | From | To");
+            }
+            return result;
+        }
+        
+        // 1. Batch-fetch selected Deployments & referenced Devices / Rental_Items
+        dep_order = list();
+        dep_cu_id = map();
+        dep_ov_id = map();
+        dep_ri_id = map();
+        dep_rate = map();
+        dep_disc = map();
+        dep_from = map();
+        dep_to = map();
+        dep_mode = map();
+        dep_cust = map();
+        dep_notes = map();
+        
+        dev_ids = list();
+        ri_ids = list();
+        for each dep in Deployments[ID in clean_dep_ids] sort by Next_Billing_From asc
+        {
+            dep_order.add(dep.ID);
+            dep_cust.put(dep.ID, dep.Customer);
+            n_val = "";
+            if(dep.Notes != null && dep.Notes.trim() != "")
+            {
+                n_val = dep.Notes.trim().replaceAll("\r\n", " ").replaceAll("\n", " ").replaceAll("\r", " ");
+                if(n_val.contains("|"))
+                {
+                    n_val = n_val.replaceAll("[|]", "/");
+                }
+            }
+            dep_notes.put(dep.ID, n_val);
+            m_val = "";
+            if(dep.Billing_Mode != null)
+            {
+                m_val = dep.Billing_Mode.trim();
+            }
+            dep_mode.put(dep.ID, m_val);
+            dep_from.put(dep.ID, dep.Next_Billing_From);
+            dep_to.put(dep.ID, dep.Next_Billing_To);
+            if(dep.Rental_Rate != null)
+            {
+                dep_rate.put(dep.ID, dep.Rental_Rate);
+            }
+            if(dep.Discount != null)
+            {
+                dep_disc.put(dep.ID, dep.Discount);
+            }
+            if(dep.Control_Unit != null)
+            {
+                dep_cu_id.put(dep.ID, dep.Control_Unit);
+                if(!dev_ids.contains(dep.Control_Unit))
+                {
+                    dev_ids.add(dep.Control_Unit);
+                }
+            }
+            if(dep.Overlay != null)
+            {
+                dep_ov_id.put(dep.ID, dep.Overlay);
+                if(!dev_ids.contains(dep.Overlay))
+                {
+                    dev_ids.add(dep.Overlay);
+                }
+            }
+            if(dep.Rental_Item != null)
+            {
+                dep_ri_id.put(dep.ID, dep.Rental_Item);
+                if(!ri_ids.contains(dep.Rental_Item))
+                {
+                    ri_ids.add(dep.Rental_Item);
+                }
+            }
+        }
+        
+        if(dep_order.size() == 0)
+        {
+            return result;
+        }
+        
+        dev_sn_map = map();
+        if(dev_ids.size() > 0)
+        {
+            for each d_rec in Devices[ID in dev_ids]
+            {
+                if(d_rec.Serial_Number != null)
+                {
+                    dev_sn_map.put(d_rec.ID, d_rec.Serial_Number.trim());
+                }
+            }
+        }
+        
+        ri_rate_map = map();
+        if(ri_ids.size() > 0)
+        {
+            for each ri_rec in Rental_Items[ID in ri_ids]
+            {
+                if(ri_rec.Rate != null)
+                {
+                    ri_rate_map.put(ri_rec.ID, ri_rec.Rate);
+                }
+            }
+        }
+        
+        // 2. Build base serial labels & detect duplicate-serial collisions across selected rows
+        base_label_map = map();
+        label_counts = map();
+        for each d_id in dep_order
+        {
+            cu_sn = "";
+            ov_sn = "";
+            if(dep_cu_id.containKey(d_id))
+            {
+                c_id = dep_cu_id.get(d_id);
+                if(dev_sn_map.containKey(c_id))
+                {
+                    cu_sn = dev_sn_map.get(c_id);
+                }
+            }
+            if(dep_ov_id.containKey(d_id))
+            {
+                o_id = dep_ov_id.get(d_id);
+                if(dev_sn_map.containKey(o_id))
+                {
+                    ov_sn = dev_sn_map.get(o_id);
+                }
+            }
+            lbl = "";
+            if(cu_sn != "" && ov_sn != "")
+            {
+                lbl = cu_sn + " + " + ov_sn;
+            }
+            else if(cu_sn != "")
+            {
+                lbl = cu_sn;
+            }
+            else if(ov_sn != "")
+            {
+                lbl = ov_sn;
+            }
+            else
+            {
+                lbl = "DEP-" + d_id;
+            }
+            base_label_map.put(d_id, lbl);
+            lbl_up = lbl.toUpperCase();
+            prev_n = 0;
+            if(label_counts.containKey(lbl_up))
+            {
+                prev_n = label_counts.get(lbl_up);
+            }
+            label_counts.put(lbl_up, prev_n + 1);
+        }
+        
+        // 3. Parse existing Device_Usages edits so still-selected rows keep edited values
+        ex_from = map();
+        ex_to = map();
+        ex_rate = map();
+        ex_disc = map();
+        ex_notes = map();
+        if(existing_usages_text != null && existing_usages_text.trim() != "")
+        {
+            norm_ex = existing_usages_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+            for each raw_l in norm_ex.toList("\n")
+            {
+                t_l = raw_l.trim();
+                if(t_l != "")
+                {
+                    u_l = t_l.toUpperCase();
+                    if(!(u_l.startsWith("DEVICES") && u_l.contains("|")))
+                    {
+                        parts = (t_l + "|_END_").toList("|");
+                        p_cnt = parts.size() - 1;
+                        if(p_cnt >= 3)
+                        {
+                            k_dev = parts.get(0).trim().toUpperCase();
+                            if(k_dev != "")
+                            {
+                                ex_from.put(k_dev, parts.get(1).trim());
+                                ex_to.put(k_dev, parts.get(2).trim());
+                                if(eff_mode == "Fixed Monthly" && p_cnt >= 5)
+                                {
+                                    ex_rate.put(k_dev, parts.get(3).trim());
+                                    ex_disc.put(k_dev, parts.get(4).trim());
+                                    if(p_cnt >= 8)
+                                    {
+                                        ex_notes.put(k_dev, parts.get(7).trim());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
+        // 4. Assemble raw lines & align cleanly using format_aligned_grid
+        grid_lines = list();
+        if(eff_mode == "Fixed Monthly")
+        {
+            grid_lines.add("Devices | From | To | Rental Rate | Discount | GST | Invoice Amount | Notes");
+        }
+        else
+        {
+            grid_lines.add("Devices | From | To");
+        }
+        
+        for each d_id in dep_order
+        {
+            b_lbl = base_label_map.get(d_id);
+            final_lbl = b_lbl;
+            if(label_counts.get(b_lbl.toUpperCase()) > 1)
+            {
+                final_lbl = b_lbl + " #" + d_id;
+            }
+            lbl_key = final_lbl.toUpperCase();
+            
+            f_str = "";
+            if(ex_from.containKey(lbl_key) && ex_from.get(lbl_key) != "")
+            {
+                f_str = ex_from.get(lbl_key);
+            }
+            else if(dep_from.containKey(d_id) && dep_from.get(d_id) != null)
+            {
+                f_str = dep_from.get(d_id).toString("dd-MMM-yyyy");
+            }
+            
+            t_str = "";
+            if(ex_to.containKey(lbl_key) && ex_to.get(lbl_key) != "")
+            {
+                t_str = ex_to.get(lbl_key);
+            }
+            else if(dep_to.containKey(d_id) && dep_to.get(d_id) != null)
+            {
+                t_str = dep_to.get(d_id).toString("dd-MMM-yyyy");
+            }
+            
+            if(eff_mode == "Fixed Monthly")
+            {
+                r_str = "";
+                if(ex_rate.containKey(lbl_key) && ex_rate.get(lbl_key) != "")
+                {
+                    r_str = ex_rate.get(lbl_key);
+                }
+                else
+                {
+                    r_val = 0.0;
+                    if(dep_rate.containKey(d_id) && dep_rate.get(d_id) > 0)
+                    {
+                        r_val = dep_rate.get(d_id);
+                    }
+                    else if(dep_ri_id.containKey(d_id))
+                    {
+                        r_item_id = dep_ri_id.get(d_id);
+                        if(ri_rate_map.containKey(r_item_id))
+                        {
+                            r_val = ri_rate_map.get(r_item_id);
+                        }
+                    }
+                    r_dec = r_val.round(2);
+                    r_s = "" + r_dec;
+                    if(!r_s.contains("."))
+                    {
+                        r_s = r_s + ".00";
+                    }
+                    else if(r_s.toList(".").get(1).length() == 1)
+                    {
+                        r_s = r_s + "0";
+                    }
+                    r_str = r_s;
+                }
+                
+                d_str = "0.00";
+                if(ex_disc.containKey(lbl_key) && ex_disc.get(lbl_key) != "")
+                {
+                    d_str = ex_disc.get(lbl_key);
+                }
+                else if(dep_disc.containKey(d_id) && dep_disc.get(d_id) > 0)
+                {
+                    d_dec = dep_disc.get(d_id).round(2);
+                    d_s = "" + d_dec;
+                    if(!d_s.contains("."))
+                    {
+                        d_s = d_s + ".00";
+                    }
+                    else if(d_s.toList(".").get(1).length() == 1)
+                    {
+                        d_s = d_s + "0";
+                    }
+                    d_str = d_s;
+                }
+                
+                // Pre-compute GST and Invoice Amount when valid numbers are present
+                gst_str = "";
+                inv_str = "";
+                if(r_str.isNumber() && d_str.isNumber())
+                {
+                    r_num = r_str.toDecimal();
+                    d_num = d_str.toDecimal();
+                    if(r_num >= 0 && d_num >= 0 && d_num <= r_num)
+                    {
+                        taxable = r_num - d_num;
+                        gst_dec = (taxable * 0.05).round(2);
+                        inv_dec = (taxable + gst_dec).round(2);
+                        
+                        g_s = "" + gst_dec;
+                        if(!g_s.contains("."))
+                        {
+                            g_s = g_s + ".00";
+                        }
+                        else if(g_s.toList(".").get(1).length() == 1)
+                        {
+                            g_s = g_s + "0";
+                        }
+                        gst_str = g_s;
+                        
+                        i_s = "" + inv_dec;
+                        if(!i_s.contains("."))
+                        {
+                            i_s = i_s + ".00";
+                        }
+                        else if(i_s.toList(".").get(1).length() == 1)
+                        {
+                            i_s = i_s + "0";
+                        }
+                        inv_str = i_s;
+                    }
+                }
+                n_str = "";
+                if(ex_notes.containKey(lbl_key))
+                {
+                    n_str = ex_notes.get(lbl_key);
+                }
+                else if(dep_notes.containKey(d_id))
+                {
+                    n_str = dep_notes.get(d_id);
+                }
+                grid_lines.add(final_lbl + " | " + f_str + " | " + t_str + " | " + r_str + " | " + d_str + " | " + gst_str + " | " + inv_str + " | " + n_str);
+            }
+            else
+            {
+                grid_lines.add(final_lbl + " | " + f_str + " | " + t_str);
+            }
+        }
+        
+        aligned_text = thisapp.format_aligned_grid(grid_lines);
+        val_res = thisapp.validate_mark_billed_usages(dep_order, aligned_text, customer_id, eff_mode, invoice_date, billing_action);
+        result = val_res;
+        if(val_res.get("usages_text") == null || val_res.get("usages_text") == "")
+        {
+            result.put("usages_text", aligned_text);
+        }
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("generate_mark_billed_usages", "scripts/functions/generate_mark_billed_usages.deluge", "Mark_Deployments_Billed -> Row Generator", "" + e.lineNo, "" + e.type, "" + e.message, "customer=" + customer_id + " | mode=" + billing_mode);
+        result.put("_error", err_log);
+        result.put("error_alert", err_log);
+    }
+    return result;
+}

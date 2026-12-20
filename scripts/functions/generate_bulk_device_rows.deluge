@@ -20,6 +20,7 @@ map generate_bulk_device_rows(string raw_serials)
     header_line = "Serial_Number | Product_Model | Lot | Device_Stage | Current_Office";
     result.put("device_rows_text", header_line);
     result.put("reference_text", "");
+    result.put("show_validation", "false");
     result.put("is_valid", "false");
     result.put("has_data_rows", "false");
     result.put("error_alert", "");
@@ -55,7 +56,8 @@ map generate_bulk_device_rows(string raw_serials)
             }
         }
         
-        rows_out = header_line;
+        grid_lines = list();
+        grid_lines.add(header_line);
         paste_note = "";
         
         if(raw_serials != null && raw_serials.trim() != "")
@@ -121,7 +123,7 @@ map generate_bulk_device_rows(string raw_serials)
                         {
                             m_name = "Eturnal One";
                         }
-                        rows_out = rows_out + "\n" + tok + " | " + m_name + " | " + default_lot + " | 0 - Mfg Not Yet Started | " + default_office;
+                        grid_lines.add(tok + " | " + m_name + " | " + default_lot + " | 0 - Mfg Not Yet Started | " + default_office);
                     }
                 }
             }
@@ -137,19 +139,21 @@ map generate_bulk_device_rows(string raw_serials)
                     }
                     dup_csv = dup_csv + d_sn;
                 }
-                paste_note = "  - Paste Duplicates Ignored (" + paste_dups.size() + "): " + dup_csv;
+                paste_note = "Paste Duplicates Ignored (" + paste_dups.size() + "): " + dup_csv;
             }
         }
         
-        val_res = thisapp.validate_bulk_device_rows(rows_out, paste_note);
+        aligned_rows = thisapp.format_aligned_grid(grid_lines);
+        val_res = thisapp.validate_bulk_device_rows(aligned_rows, paste_note);
         if(val_res.get("_error") != null && val_res.get("_error") != "")
         {
             result.put("_error", val_res.get("_error"));
             return result;
         }
         
-        result.put("device_rows_text", rows_out);
+        result.put("device_rows_text", val_res.get("device_rows_text").toString());
         result.put("reference_text", val_res.get("reference_text").toString());
+        result.put("show_validation", val_res.get("show_validation").toString());
         result.put("is_valid", val_res.get("is_valid").toString());
         result.put("has_data_rows", val_res.get("has_data_rows").toString());
         result.put("error_alert", val_res.get("error_alert").toString());

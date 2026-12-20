@@ -1,28 +1,34 @@
-string handle_mark_deployments_billed(list deployment_ids, string billing_action, string usages_text, date invoice_date)
+string handle_mark_deployments_billed(list deployment_ids, string billing_mode, string billing_action, string usages_text, date invoice_date)
 {
     // ==============================================================================
     // Module Name  : Mark Deployments Billed (Dry Run & Billing Ledger Handler)
     // Script Type  : Standalone Deluge Function (Namespace: Default)
     // Trigger Hook : Called by Mark_Deployments_Billed -> Submit -> On Click
     // File Path    : scripts/functions/handle_mark_deployments_billed.deluge
-    // Fields Used  : [Deployments, Billing_Action, Device_Usages, Invoice_Date]
+    // Fields Used  : [Deployments, Billing_Mode_Filter, Billing_Action, Device_Usages, Invoice_Date]
     // Cross-Forms  : [Deployments, Billing_Logs]
     // Purpose      : 1. Validates edited Device_Usages via validate_mark_billed_usages
-    //                   (including Billing_Logs duplicate/overlap checks).
-    //                2. Under "Dry Run", returns "DRY_RUN_OK:<summary>" after
-    //                   verifying all invoice groupings & calculations with ZERO
-    //                   database or Zoho Books mutations.
-    //                3. Under "Create Draft Invoice", guards safely for Phase 2
-    //                   activation after Dry Run sign-off.
-    //                4. Under "Mark as Billed", records Billing_Logs rows using
-    //                   edited From, To, Rate, Days, Notes and advances each
-    //                   Deployment's Next_Billing_* cycle cleanly.
+    //                   (including 1 Customer + 1 Mode isolation & Billing_Logs
+    //                   duplicate/overlap checks).
+    //                2. Under Fixed Monthly "Dry Run", returns "DRY_RUN_OK:<summary>"
+    //                   with zero database or Zoho Books mutations.
+    //                3. Under Fixed Monthly "Create Draft Invoice", guards safely
+    //                   until Phase 2 activation after Dry Run sign-off.
+    //                4. Under "Mark as Billed" (both Fixed Monthly and Pay Per Use),
+    //                   inserts Billing_Logs (with Discount, GST_Amount & Invoice_Amount
+    //                   for Fixed Monthly) and advances Deployments.Next_Billing_*.
     // Optimization : Pre-computes all cycle advancements before inserting Billing_Logs;
     //                delegates batch reads to validate_mark_billed_usages.
     // ==============================================================================
     err_msg = "";
     try
     {
+        eff_mode = "";
+        if(billing_mode != null)
+        {
+            eff_mode = billing_mode.trim();
+        }
+        
         eff_action = "Mark as Billed";
         if(billing_action != null && billing_action.trim() != "")
         {
@@ -35,8 +41,17 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
             eff_billed_date = invoice_date;
         }
         
+        if(eff_mode == "Pay Per Use" && eff_action != "Mark as Billed")
+        {
+            return "Pay Per Use invoicing is deferred. Select 'Mark as Billed' to record the cycle.";
+        }
+        
         // 1. Validate edited Device_Usages & compute grouped preview
-        val_res = thisapp.validate_mark_billed_usages(deployment_ids, usages_text, null, eff_billed_date, eff_action);
+        val_res = thisapp.validate_mark_billed_usages(deployment_ids, usages_text, null, eff_mode, eff_billed_date, eff_action);
+        if(val_res.get("_error") != null && val_res.get("_error") != "")
+        {
+            return val_res.get("_error");
+        }
         if(val_res.get("is_valid") != "true")
         {
             err_txt = val_res.get("error_alert");
@@ -47,13 +62,13 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
             return err_txt;
         }
         
-        // 2. Non-destructive Dry Run branch
+        // 2. Non-destructive Dry Run branch (Fixed Monthly only)
         if(eff_action == "Dry Run")
         {
             return "DRY_RUN_OK:" + val_res.get("dry_run_summary");
         }
         
-        // 3. Phase 2 Draft Invoice guard
+        // 3. Phase 2 Draft Invoice guard (Fixed Monthly only)
         if(eff_action == "Create Draft Invoice")
         {
             return "Live Zoho Books Draft Invoice creation will be activated after Dry Run sign-off. Select 'Dry Run' to preview & test, or 'Mark as Billed' to record locally.";
@@ -171,76 +186,101 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
                 log_from = pr.get("from_dt");
                 log_to = pr.get("to_dt");
                 p_lbl = pr.get("period_lbl");
-                b_sub = pr.get("subtotal");
-                b_gst = (b_sub * 0.05).round(2);
-                b_tot = (b_sub + b_gst).round(2);
+                log_ri_id = pr.get("ri_id");
                 
-                d_note = "";
-                if(log_mode == "Pay Per Use")
+                if(log_mode == "Fixed Monthly")
                 {
-                    u_days = pr.get("days");
-                    u_rate = pr.get("rate");
-                    d_lbl = "" + u_days.round(2);
-                    if(u_days == u_days.round(0))
+                    b_rate = pr.get("rate");
+                    b_disc = pr.get("discount");
+                    b_gst = pr.get("gst");
+                    b_tot = pr.get("invoice_total");
+                    b_notes = "";
+                    if(pr.get("notes") != null)
                     {
-                        d_lbl = "" + u_days.toLong();
+                        b_notes = pr.get("notes").toString().trim();
                     }
-                    d_note = "Usage: " + d_lbl + " Day(s) @ Rs. " + u_rate.round(2);
-                }
-                r_note = pr.get("notes");
-                if(r_note != null && r_note.trim() != "")
-                {
-                    if(d_note != "")
+                    
+                    if(log_ri_id != null)
                     {
-                        d_note = d_note + " | " + r_note.trim();
+                        insert into Billing_Logs
+                        [
+                            Customer = log_cust_id
+                            Deployment = log_dep_id
+                            Billing_Mode = log_mode
+                            Billing_Period = p_lbl
+                            Period_Start = log_from
+                            Period_End = log_to
+                            Rental_Item = log_ri_id
+                            Rental_Rate = b_rate
+                            Discount = b_disc
+                            GST_Amount = b_gst
+                            Invoice_Amount = b_tot
+                            Invoice_Source = "Manual Reference"
+                            Books_Invoice_ID = ""
+                            Books_Invoice_Number = ""
+                            Billed_Date = eff_billed_date
+                            Notes = b_notes
+                        ]
                     }
                     else
                     {
-                        d_note = r_note.trim();
+                        insert into Billing_Logs
+                        [
+                            Customer = log_cust_id
+                            Deployment = log_dep_id
+                            Billing_Mode = log_mode
+                            Billing_Period = p_lbl
+                            Period_Start = log_from
+                            Period_End = log_to
+                            Rental_Rate = b_rate
+                            Discount = b_disc
+                            GST_Amount = b_gst
+                            Invoice_Amount = b_tot
+                            Invoice_Source = "Manual Reference"
+                            Books_Invoice_ID = ""
+                            Books_Invoice_Number = ""
+                            Billed_Date = eff_billed_date
+                            Notes = b_notes
+                        ]
                     }
-                }
-                
-                log_ri_id = pr.get("ri_id");
-                if(log_ri_id != null)
-                {
-                    insert into Billing_Logs
-                    [
-                        Customer = log_cust_id
-                        Deployment = log_dep_id
-                        Billing_Mode = log_mode
-                        Billing_Period = p_lbl
-                        Period_Start = log_from
-                        Period_End = log_to
-                        Rental_Item = log_ri_id
-                        Rental_Rate = b_sub
-                        GST_Amount = b_gst
-                        Invoice_Amount = b_tot
-                        Invoice_Source = "Manual Reference"
-                        Books_Invoice_ID = ""
-                        Books_Invoice_Number = ""
-                        Billed_Date = eff_billed_date
-                        Notes = d_note
-                    ]
                 }
                 else
                 {
-                    insert into Billing_Logs
-                    [
-                        Customer = log_cust_id
-                        Deployment = log_dep_id
-                        Billing_Mode = log_mode
-                        Billing_Period = p_lbl
-                        Period_Start = log_from
-                        Period_End = log_to
-                        Rental_Rate = b_sub
-                        GST_Amount = b_gst
-                        Invoice_Amount = b_tot
-                        Invoice_Source = "Manual Reference"
-                        Books_Invoice_ID = ""
-                        Books_Invoice_Number = ""
-                        Billed_Date = eff_billed_date
-                        Notes = d_note
-                    ]
+                    if(log_ri_id != null)
+                    {
+                        insert into Billing_Logs
+                        [
+                            Customer = log_cust_id
+                            Deployment = log_dep_id
+                            Billing_Mode = log_mode
+                            Billing_Period = p_lbl
+                            Period_Start = log_from
+                            Period_End = log_to
+                            Rental_Item = log_ri_id
+                            Invoice_Source = "Manual Reference"
+                            Books_Invoice_ID = ""
+                            Books_Invoice_Number = ""
+                            Billed_Date = eff_billed_date
+                            Notes = ""
+                        ]
+                    }
+                    else
+                    {
+                        insert into Billing_Logs
+                        [
+                            Customer = log_cust_id
+                            Deployment = log_dep_id
+                            Billing_Mode = log_mode
+                            Billing_Period = p_lbl
+                            Period_Start = log_from
+                            Period_End = log_to
+                            Invoice_Source = "Manual Reference"
+                            Books_Invoice_ID = ""
+                            Books_Invoice_Number = ""
+                            Billed_Date = eff_billed_date
+                            Notes = ""
+                        ]
+                    }
                 }
                 
                 should_advance = advance_flag_map.get(dep.ID);
@@ -274,7 +314,7 @@ string handle_mark_deployments_billed(list deployment_ids, string billing_action
     }
     catch (e)
     {
-        ctx = "Deployments=" + deployment_ids + " | Action=" + billing_action + " | Invoice_Date=" + invoice_date;
+        ctx = "Deployments=" + deployment_ids + " | Mode=" + billing_mode + " | Action=" + billing_action + " | Invoice_Date=" + invoice_date;
         err_msg = thisapp.format_error_log("handle_mark_deployments_billed", "scripts/functions/handle_mark_deployments_billed.deluge", "Mark_Deployments_Billed -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
     }
     return err_msg;

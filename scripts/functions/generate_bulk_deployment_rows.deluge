@@ -1,20 +1,24 @@
-map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows_text, int customer_id, string deployment_state, string billing_mode, date start_date, date next_from, date next_to, string launch_note, bool sync_with_pickers)
+map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows_text, int customer_id, string deployment_state, string billing_mode, string launch_note, bool sync_with_pickers)
 {
     // ==============================================================================
-    // Module Name  : Bulk Deploy Devices (Intelligent Pairing & Rate Generator)
+    // Module Name  : Bulk Deploy Devices (Intelligent Pairing & Grid Generator)
     // Script Type  : Standalone Deluge Function (Namespace: Default)
     // Trigger Hook : Called by Bulk_Deploy_Devices (On Load, Deployment_State,
     //                Billing_Mode, Select_Control_Units, Select_Overlays)
     // File Path    : scripts/functions/generate_bulk_deployment_rows.deluge
     // Fields Used  : [Serial_Number, Device_Type, Product_Model, Billing_Mode, Rate]
     // Cross-Forms  : [Devices, Rental_Items, Bulk_Deploy_Devices]
-    // Purpose      : Builds and refreshes editable Deployment_Rows text using a 2-pass
-    //                model-first pairing algorithm (matching Altern4<->Altern4,
-    //                Eturnal<->Eturnal before cross-model or unpaired tails), preserves
-    //                user-edited pairings & custom rates across incremental updates,
-    //                auto-fills Fixed Monthly Rental_Items.Rate when configured,
-    //                and delegates live validation to validate_bulk_deployment_rows.
-    // Optimization : At most 2 batched queries inside generator + single validator pass.
+    // Purpose      : Builds and refreshes aligned editable Deployment_Rows using
+    //                mode-dependent columns (all per-row editable fields live inside
+    //                the grid — no duplicate header date fields):
+    //                - Demo         : Control_Unit | Overlay | Start_Date | Notes
+    //                - Pay Per Use  : Control_Unit | Overlay | Start_Date | Daily_Rate | Discount | Next_Billing_From | Next_Billing_To | Notes
+    //                - Fixed Monthly: Control_Unit | Overlay | Start_Date | Monthly_Rate | Discount | GST | Invoice_Amount | Next_Billing_From | Next_Billing_To | Notes
+    //                Uses model-first pairing, preserves user edits across updates,
+    //                auto-fills Rental_Items.Rate (Monthly/Daily), defaults Discount
+    //                to 0.00, and delegates Fixed Monthly GST/Invoice_Amount &
+    //                validation to validate_bulk_deployment_rows.
+    // Optimization : At most 2 batched queries + compute_billing_period once.
     // ==============================================================================
     eff_state = "Rental";
     if(deployment_state != null && deployment_state.trim() != "")
@@ -26,17 +30,24 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
     {
         eff_mode = billing_mode.trim();
     }
-    needs_rate = (eff_state == "Rental" && eff_mode == "Fixed Monthly");
+    is_rental = (eff_state == "Rental");
+    needs_rate = (is_rental && eff_mode == "Fixed Monthly");
+    is_ppu = (is_rental && eff_mode == "Pay Per Use");
     
-    header_line = "Control_Unit | Overlay";
+    header_line = "Control_Unit | Overlay | Start_Date | Notes";
     if(needs_rate)
     {
-        header_line = "Control_Unit | Overlay | Monthly_Rate";
+        header_line = "Control_Unit | Overlay | Start_Date | Monthly_Rate | Discount | GST | Invoice_Amount | Next_Billing_From | Next_Billing_To | Notes";
+    }
+    else if(is_ppu)
+    {
+        header_line = "Control_Unit | Overlay | Start_Date | Daily_Rate | Discount | Next_Billing_From | Next_Billing_To | Notes";
     }
     
     result = map();
     result.put("rows_text", header_line);
     result.put("preview_text", "");
+    result.put("show_validation", "false");
     result.put("is_valid", "false");
     result.put("has_data_rows", "false");
     result.put("error_alert", "");
@@ -44,25 +55,42 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
     
     try
     {
-        // 1. Preload default Fixed Monthly rates mapped by Product_Model from Rental_Items
-        pm_rate_map = map();
-        for each ri in Rental_Items[Billing_Mode == "Fixed Monthly"]
+        // 0. Compute default per-row dates (today + default billing cycle end)
+        def_start_dt = zoho.currentdate;
+        def_start_str = def_start_dt.toString("dd-MMM-yyyy");
+        def_from_str = def_start_str;
+        def_to_str = "";
+        if(is_rental && (eff_mode == "Fixed Monthly" || eff_mode == "Pay Per Use"))
         {
-            if(ri.Product_Model != null && ri.Rate != null && ri.Rate > 0)
+            c_res = thisapp.compute_billing_period(def_start_dt, eff_mode, def_start_dt.getDay());
+            if(c_res.containKey("to") && c_res.get("to") != null)
             {
-                prev_r = 0.0;
-                if(pm_rate_map.containKey(ri.Product_Model))
+                def_to_str = c_res.get("to").toString("dd-MMM-yyyy");
+            }
+        }
+        
+        // 1. Preload default Rental rates mapped by Product_Model for the active Billing_Mode
+        pm_rate_map = map();
+        if(is_rental && (eff_mode == "Fixed Monthly" || eff_mode == "Pay Per Use"))
+        {
+            for each ri in Rental_Items[Billing_Mode == eff_mode]
+            {
+                if(ri.Product_Model != null && ri.Rate != null && ri.Rate > 0)
                 {
-                    prev_r = pm_rate_map.get(ri.Product_Model);
-                }
-                if(ri.Rate > prev_r)
-                {
-                    pm_rate_map.put(ri.Product_Model, ri.Rate);
+                    prev_r = 0.0;
+                    if(pm_rate_map.containKey(ri.Product_Model))
+                    {
+                        prev_r = pm_rate_map.get(ri.Product_Model);
+                    }
+                    if(ri.Rate > prev_r)
+                    {
+                        pm_rate_map.put(ri.Product_Model, ri.Rate);
+                    }
                 }
             }
         }
         
-        // 2. Parse existing rows cleanly (for edit & custom-rate preservation)
+        // 2. Parse existing rows cleanly across mode switches (preserves dates, rates & notes)
         existing_rows = list();
         existing_sns = list();
         if(existing_rows_text != null && existing_rows_text.trim() != "")
@@ -78,21 +106,74 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                     {
                         safe_l = l_trim + "|_END_";
                         cols = safe_l.toList("|");
-                        if(cols.size() >= 3)
+                        p_cnt = cols.size() - 1;
+                        if(p_cnt >= 2)
                         {
                             r_cu = cols.get(0).toString().trim().toUpperCase();
                             r_ov = cols.get(1).toString().trim().toUpperCase();
+                            r_start = "";
                             r_rate = "";
-                            if(cols.size() >= 4)
+                            r_disc = "0.00";
+                            r_from = "";
+                            r_to = "";
+                            r_notes = "";
+                            if(p_cnt == 10)
+                            {
+                                r_start = cols.get(2).toString().trim();
+                                r_rate = cols.get(3).toString().trim();
+                                r_disc = cols.get(4).toString().trim();
+                                r_from = cols.get(7).toString().trim();
+                                r_to = cols.get(8).toString().trim();
+                                r_notes = cols.get(9).toString().trim();
+                            }
+                            else if(p_cnt == 8)
+                            {
+                                r_start = cols.get(2).toString().trim();
+                                r_rate = cols.get(3).toString().trim();
+                                r_disc = cols.get(4).toString().trim();
+                                r_from = cols.get(5).toString().trim();
+                                r_to = cols.get(6).toString().trim();
+                                r_notes = cols.get(7).toString().trim();
+                            }
+                            else if(p_cnt == 7)
+                            {
+                                r_start = cols.get(2).toString().trim();
+                                r_rate = cols.get(3).toString().trim();
+                                r_from = cols.get(4).toString().trim();
+                                r_to = cols.get(5).toString().trim();
+                                r_notes = cols.get(6).toString().trim();
+                            }
+                            else if(p_cnt == 6)
+                            {
+                                r_start = cols.get(2).toString().trim();
+                                r_from = cols.get(3).toString().trim();
+                                r_to = cols.get(4).toString().trim();
+                                r_notes = cols.get(5).toString().trim();
+                            }
+                            else if(p_cnt == 4)
+                            {
+                                r_start = cols.get(2).toString().trim();
+                                r_notes = cols.get(3).toString().trim();
+                            }
+                            else if(p_cnt == 3)
                             {
                                 r_rate = cols.get(2).toString().trim();
+                            }
+                            if(r_disc == "")
+                            {
+                                r_disc = "0.00";
                             }
                             if(r_cu != "" || r_ov != "")
                             {
                                 ex_item = map();
                                 ex_item.put("cu", r_cu);
                                 ex_item.put("ov", r_ov);
+                                ex_item.put("start", r_start);
                                 ex_item.put("rate", r_rate);
+                                ex_item.put("disc", r_disc);
+                                ex_item.put("b_from", r_from);
+                                ex_item.put("b_to", r_to);
+                                ex_item.put("notes", r_notes);
                                 existing_rows.add(ex_item);
                                 if(r_cu != "" && !existing_sns.contains(r_cu))
                                 {
@@ -115,7 +196,7 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
             // Preserve all current rows intact when toggling Billing_Mode / Deployment_State
             sn_by_upper = map();
             pm_by_upper = map();
-            if(needs_rate && existing_sns.size() > 0)
+            if(is_rental && existing_sns.size() > 0)
             {
                 for each d_rec in Devices[Serial_Number in existing_sns]
                 {
@@ -129,7 +210,29 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
             {
                 c_sn = ex_r.get("cu").toString();
                 o_sn = ex_r.get("ov").toString();
+                s_txt = ex_r.get("start").toString();
                 r_txt = ex_r.get("rate").toString();
+                d_txt = ex_r.get("disc").toString();
+                f_txt = ex_r.get("b_from").toString();
+                t_txt = ex_r.get("b_to").toString();
+                n_txt = ex_r.get("notes").toString();
+                if(d_txt == "")
+                {
+                    d_txt = "0.00";
+                }
+                
+                if(s_txt == "")
+                {
+                    s_txt = def_start_str;
+                }
+                if(f_txt == "")
+                {
+                    f_txt = def_from_str;
+                }
+                if(t_txt == "")
+                {
+                    t_txt = def_to_str;
+                }
                 
                 disp_cu = c_sn;
                 disp_ov = o_sn;
@@ -142,7 +245,7 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                     disp_ov = sn_by_upper.get(o_sn);
                 }
                 
-                if(needs_rate)
+                if(needs_rate || is_ppu)
                 {
                     if(r_txt == "")
                     {
@@ -185,11 +288,18 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                             }
                         }
                     }
-                    out_rows.add(disp_cu + " | " + disp_ov + " | " + r_txt);
+                    if(needs_rate)
+                    {
+                        out_rows.add(disp_cu + " | " + disp_ov + " | " + s_txt + " | " + r_txt + " | " + d_txt + " |  |  | " + f_txt + " | " + t_txt + " | " + n_txt);
+                    }
+                    else
+                    {
+                        out_rows.add(disp_cu + " | " + disp_ov + " | " + s_txt + " | " + r_txt + " | " + d_txt + " | " + f_txt + " | " + t_txt + " | " + n_txt);
+                    }
                 }
                 else
                 {
-                    out_rows.add(disp_cu + " | " + disp_ov);
+                    out_rows.add(disp_cu + " | " + disp_ov + " | " + s_txt + " | " + n_txt);
                 }
             }
         }
@@ -273,15 +383,29 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                 }
             }
             
-            // A. Preserve existing complete pairs & custom rates; leave half-empty slots open for pairing
+            // A. Preserve existing complete pairs, custom dates, rates & notes; leave half-empty slots open for pairing
             used_cu_sns = map();
             used_ov_sns = map();
             custom_rate_by_sn = map();
+            custom_disc_by_sn = map();
+            custom_start_by_sn = map();
+            custom_from_by_sn = map();
+            custom_to_by_sn = map();
+            custom_notes_by_sn = map();
             for each ex_r in existing_rows
             {
                 c_sn = ex_r.get("cu").toString();
                 o_sn = ex_r.get("ov").toString();
+                s_txt = ex_r.get("start").toString();
                 r_txt = ex_r.get("rate").toString();
+                d_txt = ex_r.get("disc").toString();
+                f_txt = ex_r.get("b_from").toString();
+                t_txt = ex_r.get("b_to").toString();
+                n_txt = ex_r.get("notes").toString();
+                if(d_txt == "")
+                {
+                    d_txt = "0.00";
+                }
                 
                 has_cu = (c_sn != "" && sel_cu_sn_map.containKey(c_sn) && !used_cu_sns.containKey(c_sn));
                 has_ov = (o_sn != "" && sel_ov_sn_map.containKey(o_sn) && !used_ov_sns.containKey(o_sn));
@@ -293,7 +417,20 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                     used_cu_sns.put(c_sn, true);
                     used_ov_sns.put(o_sn, true);
                     
-                    if(needs_rate)
+                    if(s_txt == "")
+                    {
+                        s_txt = def_start_str;
+                    }
+                    if(f_txt == "")
+                    {
+                        f_txt = def_from_str;
+                    }
+                    if(t_txt == "")
+                    {
+                        t_txt = def_to_str;
+                    }
+                    
+                    if(needs_rate || is_ppu)
                     {
                         if(r_txt == "")
                         {
@@ -330,20 +467,40 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                                 }
                             }
                         }
-                        out_rows.add(keep_cu + " | " + keep_ov + " | " + r_txt);
+                        if(needs_rate)
+                        {
+                            out_rows.add(keep_cu + " | " + keep_ov + " | " + s_txt + " | " + r_txt + " | " + d_txt + " |  |  | " + f_txt + " | " + t_txt + " | " + n_txt);
+                        }
+                        else
+                        {
+                            out_rows.add(keep_cu + " | " + keep_ov + " | " + s_txt + " | " + r_txt + " | " + d_txt + " | " + f_txt + " | " + t_txt + " | " + n_txt);
+                        }
                     }
                     else
                     {
-                        out_rows.add(keep_cu + " | " + keep_ov);
+                        out_rows.add(keep_cu + " | " + keep_ov + " | " + s_txt + " | " + n_txt);
                     }
                 }
-                else if(has_cu && r_txt != "")
+                else
                 {
-                    custom_rate_by_sn.put(c_sn, r_txt);
-                }
-                else if(has_ov && r_txt != "")
-                {
-                    custom_rate_by_sn.put(o_sn, r_txt);
+                    if(has_cu)
+                    {
+                        if(r_txt != "") { custom_rate_by_sn.put(c_sn, r_txt); }
+                        if(d_txt != "") { custom_disc_by_sn.put(c_sn, d_txt); }
+                        if(s_txt != "") { custom_start_by_sn.put(c_sn, s_txt); }
+                        if(f_txt != "") { custom_from_by_sn.put(c_sn, f_txt); }
+                        if(t_txt != "") { custom_to_by_sn.put(c_sn, t_txt); }
+                        if(n_txt != "") { custom_notes_by_sn.put(c_sn, n_txt); }
+                    }
+                    if(has_ov)
+                    {
+                        if(r_txt != "") { custom_rate_by_sn.put(o_sn, r_txt); }
+                        if(d_txt != "") { custom_disc_by_sn.put(o_sn, d_txt); }
+                        if(s_txt != "") { custom_start_by_sn.put(o_sn, s_txt); }
+                        if(f_txt != "") { custom_from_by_sn.put(o_sn, f_txt); }
+                        if(t_txt != "") { custom_to_by_sn.put(o_sn, t_txt); }
+                        if(n_txt != "") { custom_notes_by_sn.put(o_sn, n_txt); }
+                    }
                 }
             }
             
@@ -489,7 +646,23 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                     }
                 }
                 
-                if(needs_rate)
+                s_out = def_start_str;
+                if(cu_key != "" && custom_start_by_sn.containKey(cu_key)) { s_out = custom_start_by_sn.get(cu_key); }
+                else if(ov_key != "" && custom_start_by_sn.containKey(ov_key)) { s_out = custom_start_by_sn.get(ov_key); }
+                
+                f_out = def_from_str;
+                if(cu_key != "" && custom_from_by_sn.containKey(cu_key)) { f_out = custom_from_by_sn.get(cu_key); }
+                else if(ov_key != "" && custom_from_by_sn.containKey(ov_key)) { f_out = custom_from_by_sn.get(ov_key); }
+                
+                t_out = def_to_str;
+                if(cu_key != "" && custom_to_by_sn.containKey(cu_key)) { t_out = custom_to_by_sn.get(cu_key); }
+                else if(ov_key != "" && custom_to_by_sn.containKey(ov_key)) { t_out = custom_to_by_sn.get(ov_key); }
+                
+                n_out = "";
+                if(cu_key != "" && custom_notes_by_sn.containKey(cu_key)) { n_out = custom_notes_by_sn.get(cu_key); }
+                else if(ov_key != "" && custom_notes_by_sn.containKey(ov_key)) { n_out = custom_notes_by_sn.get(ov_key); }
+                
+                if(needs_rate || is_ppu)
                 {
                     rate_str_out = "";
                     if(cu_key != "" && custom_rate_by_sn.containKey(cu_key))
@@ -513,95 +686,48 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                             rate_str_out = "" + rate_dec;
                         }
                     }
-                    out_rows.add(cu_sn_out + " | " + ov_sn_out + " | " + rate_str_out);
+                    disc_str_out = "0.00";
+                    if(cu_key != "" && custom_disc_by_sn.containKey(cu_key))
+                    {
+                        disc_str_out = custom_disc_by_sn.get(cu_key);
+                    }
+                    else if(ov_key != "" && custom_disc_by_sn.containKey(ov_key))
+                    {
+                        disc_str_out = custom_disc_by_sn.get(ov_key);
+                    }
+                    if(needs_rate)
+                    {
+                        out_rows.add(cu_sn_out + " | " + ov_sn_out + " | " + s_out + " | " + rate_str_out + " | " + disc_str_out + " |  |  | " + f_out + " | " + t_out + " | " + n_out);
+                    }
+                    else
+                    {
+                        out_rows.add(cu_sn_out + " | " + ov_sn_out + " | " + s_out + " | " + rate_str_out + " | " + disc_str_out + " | " + f_out + " | " + t_out + " | " + n_out);
+                    }
                 }
                 else
                 {
-                    out_rows.add(cu_sn_out + " | " + ov_sn_out);
+                    out_rows.add(cu_sn_out + " | " + ov_sn_out + " | " + s_out + " | " + n_out);
                 }
             }
         }
         
-        // Format output as aligned tabular columns
-        max_cu_len = 12;
-        max_ov_len = 7;
-        parsed_out = list();
+        // Format output cleanly using shared format_aligned_grid
+        grid_lines = list();
+        grid_lines.add(header_line);
         for each raw_out in out_rows
         {
-            p_raw = (raw_out + "|_END_").toList("|");
-            p_cu = p_raw.get(0).trim();
-            p_ov = "";
-            p_rt = "";
-            if(p_raw.size() >= 3)
-            {
-                p_ov = p_raw.get(1).trim();
-            }
-            if(needs_rate && p_raw.size() >= 4)
-            {
-                p_rt = p_raw.get(2).trim();
-            }
-            if(p_cu.length() > max_cu_len)
-            {
-                max_cu_len = p_cu.length();
-            }
-            if(p_ov.length() > max_ov_len)
-            {
-                max_ov_len = p_ov.length();
-            }
-            row_obj = map();
-            row_obj.put("cu", p_cu);
-            row_obj.put("ov", p_ov);
-            row_obj.put("rt", p_rt);
-            parsed_out.add(row_obj);
+            grid_lines.add(raw_out);
         }
+        final_rows_text = thisapp.format_aligned_grid(grid_lines);
         
-        sp_pad = "                              ";
-        hdr_cu = "Control_Unit";
-        if(max_cu_len > hdr_cu.length() && (max_cu_len - hdr_cu.length()) <= 30)
+        val_res = thisapp.validate_bulk_deployment_rows(final_rows_text, customer_id, eff_state, eff_mode, launch_note);
+        if(val_res.get("rows_text") != null && val_res.get("rows_text") != "")
         {
-            hdr_cu = hdr_cu + sp_pad.subString(0, max_cu_len - hdr_cu.length());
+            final_rows_text = val_res.get("rows_text");
         }
-        hdr_ov = "Overlay";
-        if(max_ov_len > hdr_ov.length() && (max_ov_len - hdr_ov.length()) <= 30)
-        {
-            hdr_ov = hdr_ov + sp_pad.subString(0, max_ov_len - hdr_ov.length());
-        }
-        
-        if(needs_rate)
-        {
-            final_rows_text = hdr_cu + " | " + hdr_ov + " | Monthly_Rate";
-        }
-        else
-        {
-            final_rows_text = hdr_cu + " | " + hdr_ov;
-        }
-        
-        for each pr in parsed_out
-        {
-            c_val = pr.get("cu");
-            o_val = pr.get("ov");
-            r_val = pr.get("rt");
-            if(max_cu_len > c_val.length() && (max_cu_len - c_val.length()) <= 30)
-            {
-                c_val = c_val + sp_pad.subString(0, max_cu_len - c_val.length());
-            }
-            if(max_ov_len > o_val.length() && (max_ov_len - o_val.length()) <= 30)
-            {
-                o_val = o_val + sp_pad.subString(0, max_ov_len - o_val.length());
-            }
-            if(needs_rate)
-            {
-                final_rows_text = final_rows_text + "\n" + c_val + " | " + o_val + " | " + r_val;
-            }
-            else
-            {
-                final_rows_text = final_rows_text + "\n" + c_val + " | " + o_val;
-            }
-        }
-        
-        val_res = thisapp.validate_bulk_deployment_rows(final_rows_text, customer_id, eff_state, eff_mode, start_date, next_from, next_to, launch_note);
         result.put("rows_text", final_rows_text);
         result.put("preview_text", val_res.get("preview_text"));
+        result.put("show_validation", val_res.get("show_validation"));
         result.put("is_valid", val_res.get("is_valid"));
         result.put("has_data_rows", val_res.get("has_data_rows"));
         result.put("error_alert", val_res.get("error_alert"));

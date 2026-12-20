@@ -203,6 +203,10 @@ These rules are permanent and mandatory across all scripts in this project to pr
    - Always use `//` for comments in form workflows. Never use multi-line `/* ... */` blocks in workflow scripts to prevent line offset misreporting in the Creator compiler.
 5. **NO UI Commands (`show`, `hide`, `disable`, `enable`) on Auto-Number or Formula Fields**:
    - Auto-Number and Formula fields are system-managed fields. Calling `show`, `hide`, `disable`, or `enable` crashes the Deluge compiler with: `'<action>' function cannot be applied for '<Field_Name>'`. Auto-number fields are managed purely by Creator layout properties and cannot be targeted by script UI tasks.
+6. **NO Unconditional Self-Assignment in Field Workflows (`On User Input` / `On Update`)**:
+   - Never unconditionally assign `input.<Field> = ...;` inside `<Field>`'s own `On User Input` / `On Update` workflow. Upstream scripts (`On Load`, lookups, pickers) setting a grid field can trigger that field's workflow, causing an infinite AJAX flicker/loading-icon loop.
+   - If a write-back is genuinely required (e.g., auto-calculating `GST` / `Invoice Amount` in `Device_Usages`), **always guard it with a normalized diff check** (`.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim()`, with zero trailing spaces on empty trailing columns) so it runs only when values actually change.
+   - Similarly, guard cross-field assignments (e.g., `if(input.Billing_Mode_Filter != eff_mode)`) and avoid `clear <Dropdown>` + `:ui.add` on interactive dropdowns with active `On User Input` scripts (use static choices + `enable` / `disable` instead).
 
 ---
 
@@ -234,7 +238,7 @@ Before writing or modifying any workflow code:
 
 ## 6. Pre-Flight Code Quality Checklist
 
-Antigravity must mentally and statically verify every script against this 8-point checklist before delivering code:
+Antigravity must mentally and statically verify every script against this 9-point checklist before delivering code:
 
 | # | Check | Rule |
 | :--- | :--- | :--- |
@@ -246,6 +250,7 @@ Antigravity must mentally and statically verify every script against this 8-poin
 | 6 | **Comment Format** | Single-line `//` comments only. |
 | 7 | **Schema Link Parity** | 100% match with verified Link Names in `DATA_DICTIONARY.md`. |
 | 8 | **Auto-Number / Formula Field Guard** | Never call `show`, `hide`, `disable`, or `enable` on Auto-Number or Formula fields (`'<action>' function cannot be applied`). |
+| 9 | **Self-Assignment Loop Guard** | Never unconditionally assign `input.<Field>` inside its own `On User Input` / `On Update` workflow; guard required write-backs with normalized diff checks. |
 
 ---
 
@@ -257,11 +262,12 @@ Because local `.deluge` and documentation edits must be manually applied inside 
    - Whenever any `.deluge` file, Form Builder field/property, Lookup Display Field, Report Custom Action, or Schedule is created, modified, or removed, update `docs/PENDING_SYNC.md` in the same turn (and update its top `> **Status:**` line to indicate pending items).
 2. **Smart Deduplication (Merge In-Place)**:
    - Never stack duplicate entries for the same file or field across multiple iterative fixes. If an entry for that script/field already exists in `docs/PENDING_SYNC.md`, update its checklist entry in-place so the user only pastes the final version once.
-3. **Strict 4-Stage Point-Wise Dependency Order**:
-   - Always group items as clean point-wise (`- [ ] ...`) checklists under these exact 4 sections so nothing fails to compile in Zoho Creator (no Section 5 test checklists and no verbose explanations):
-     1. **Form Builder & Schema Changes** *(concise point-wise items: Form, Field, Type/Action)*
-     2. **Standalone Functions** *(concise point-wise items: Function Name, Namespace, Return Type, ordered Arguments, and clickable `.deluge` link)*
-     3. **Form & Stateless Workflows** *(ONLY the clickable `.deluge` filename point-wise — the filename itself identifies the Form, Trigger, and Field)*
+3. **Strict 5-Stage Point-Wise Implementation Order** *(Never put field deletions before script updates!)*:
+   - Always group items as clean point-wise (`- [ ] ...`) checklists in exact Zoho Creator implementation order (no test checklists and no verbose explanations):
+     1. **Form Builder & Schema Additions / Updates** *(NEW fields, field type changes, choices, or layout width updates — never field deletions)*
+     2. **Standalone Functions** *(for body-only edits to existing functions: ONLY Function Name + clickable `.deluge` link; include Namespace, Return Type, and ordered Arguments ONLY when creating a new function or adding/removing/changing arguments or return type)*
+     3. **Form & Stateless Workflows** *(ONLY the clickable `.deluge` filename point-wise, plus deleting obsolete field workflows before deleting their fields)*
      4. **Report Custom Actions & Schedules** *(concise point-wise items: Report/Schedule name, placement/condition, Function & Namespace, and clickable `.deluge` link)*
+     5. **Form Builder Field Deletions *(Run After Sections 2–4)*** *(Fields to delete ONLY after all functions, workflows, and report actions referencing them have been updated/removed)*
 4. **Clearing Completed Items**:
    - Never delete `docs/PENDING_SYNC.md`. When the user confirms they have implemented the changes in Zoho Creator (full or partial), remove only the confirmed items and reset any empty section back to `*No pending ...*` (and reset `> **Status:** All synced — no pending changes.` when all sections are clear).

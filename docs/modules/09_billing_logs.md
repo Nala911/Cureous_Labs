@@ -8,7 +8,7 @@
 ---
 
 ## 1. Core Architectural Principles
-- **Programmatic Write-Only Ledger**: Records are inserted automatically by `scripts/functions/handle_mark_deployments_billed.deluge` whenever deployments are marked billed via `Mark_Deployments_Billed` (`"Mark as Billed"` -> `"Manual Reference"` using edited `Device_Usages` rates & usage days; `"Dry Run"` simulates previews cleanly with zero writes while live Zoho Books Draft Invoice creation activates in Phase 2). Standard operational users have Read-Only access.
+- **Programmatic Write-Only Ledger**: Records are inserted automatically by `scripts/functions/handle_mark_deployments_billed.deluge` whenever deployments are marked billed via `Mark_Deployments_Billed` (`"Mark as Billed"` -> `"Manual Reference"`, capturing `Rental_Rate`, `Discount`, `GST_Amount`, and `Invoice_Amount` for `Fixed Monthly` and cycle dates for `Pay Per Use`; `"Dry Run"` simulates Fixed Monthly previews with zero writes while live Zoho Books Draft Invoice creation activates in Phase 2). Standard operational users have Read-Only access.
 - **Idempotency Guard**: Before advancing billing cycles, `handle_mark_deployments_billed` checks `Billing_Logs[Deployment in deployment_ids]` to block re-billing an already logged `(Deployment, Billing_Period)` or overlapping custom date range (`Period_Start <= end && Period_End >= start`).
 - **Direct Books India Traceability**: Stores `Books_Invoice_ID`, `Books_Invoice_Number`, and clickable `Books_Invoice_URL` (`https://books.zoho.in/app#/invoices/<invoice_id>`).
 
@@ -26,7 +26,8 @@
 | **Period End** | `Period_End` | Date | **System Populated** | — | `scripts/functions/handle_mark_deployments_billed.deluge` | Cycle end date |
 | **Rental Item** | `Rental_Item` | Lookup | **System Populated** (Optional for unmapped legacy/Pay Per Use) | `Rental_Items` (`Item_Name`) | `scripts/functions/handle_mark_deployments_billed.deluge` | Books service item snapshot |
 | **Rental Rate** | `Rental_Rate` | Currency | **System Populated** (`null`/optional for Pay Per Use) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | Base monthly rate billed |
-| **GST Amount** | `GST_Amount` | Currency | **System Populated** (`null`/optional for Pay Per Use) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | 5% GST billed |
+| **Discount** | `Discount` | Currency | **System Populated** (Flat ₹ discount; `0.00` default for Fixed Monthly, `null` for Pay Per Use) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | Pre-tax flat discount applied on cycle |
+| **GST Amount** | `GST_Amount` | Currency | **System Populated** (`null`/optional for Pay Per Use) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | 5% GST billed on `(Rental_Rate - Discount)` |
 | **Invoice Amount** | `Invoice_Amount` | Currency | **System Populated** (`null`/optional for Pay Per Use) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | Total billed incl. GST |
 | **Invoice Source** | `Invoice_Source` | Dropdown | **System Populated** (`"Books Draft (Auto)"`, `"Manual Reference"`) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | Distinguishes Books API Drafts vs external/manual Pay Per Use marks |
 | **Books Invoice ID** | `Books_Invoice_ID` | Single Line | **System Populated** (Books `invoice_id` for API drafts) | — | `scripts/functions/handle_mark_deployments_billed.deluge` | Unique Zoho Books invoice primary ID |

@@ -3,18 +3,16 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/5_1_Bulk_Deploy_Devices_onclick_submit.deluge
-// Fields Used  : [Customer, Deployment_Start_Date, Deployment_State, Billing_Mode,
-//                 Next_Billing_From, Next_Billing_To, Deployment_Rows,
-//                 Return_Report]
-// Cross-Forms  : [Deployments, Devices, Product_Models, Customers]
-// Purpose      : Thin UI wrapper calling handle_bulk_deploy_devices inside
-//                try-catch error protection. Alerts only on validation/runtime
-//                error; redirects back to #Report:<Return_Report> when set, or
-//                defaults to #Report:All_Deployments.
+// Fields Used  : [Customer, Deployment_State, Billing_Mode, Deployment_Rows, Return_Report]
+// Cross-Forms  : [Deployments, Devices, Rental_Items, Customers]
+// Purpose      : Thin UI wrapper calling handle_bulk_deploy_devices (reads all
+//                per-row dates, rates & notes directly from Deployment_Rows).
+//                Alerts only on error; redirects to #Report:<Return_Report> or
+//                #Report:All_Deployments.
 // Optimization : Delegates all DB inserts and device updates to batch function.
 // ==============================================================================
 
-err = thisapp.handle_bulk_deploy_devices(input.Customer, input.Deployment_Start_Date, input.Deployment_State, input.Billing_Mode, input.Next_Billing_From, input.Next_Billing_To, input.Deployment_Rows);
+err = thisapp.handle_bulk_deploy_devices(input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Rows);
 if(err != "")
 {
     alert err;

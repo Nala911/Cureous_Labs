@@ -75,16 +75,6 @@ void open_deploy_devices(Devices selected_devices)
                 url_params = url_params + "&Customer=" + idle_customers.get(0);
             }
             
-            excluded_count = active_count + not_ready_count;
-            if(idle_customers.size() > 1)
-            {
-                url_params = url_params + "&Launch_Alert=CUSTODY_MISMATCH";
-            }
-            else if(excluded_count > 0)
-            {
-                url_params = url_params + "&Launch_Alert=EXCLUDED:" + excluded_count;
-            }
-            
             openUrl("#Form:Bulk_Deploy_Devices?" + url_params, "same window");
         }
         else

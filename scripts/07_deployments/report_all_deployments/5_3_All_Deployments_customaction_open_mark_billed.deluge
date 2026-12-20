@@ -5,36 +5,73 @@ void open_mark_deployments_billed(Deployments selected_deployments)
     // Script Type  : Report Custom Action Function (Namespace: deployments_actions)
     // Trigger Hook : Report Actions -> For Multiple Records -> Mark as Billed
     // File Path    : scripts/07_deployments/report_all_deployments/5_3_All_Deployments_customaction_open_mark_billed.deluge
-    // Fields Used  : [ID, Deployment_State, Next_Billing_From]
+    // Fields Used  : [ID, Customer, Billing_Mode, Deployment_State, Next_Billing_From]
     // Cross-Forms  : [Mark_Deployments_Billed]
-    // Purpose      : Filters selected All_Deployments rows to Rental or unsettled
-    //                Idle/Closed deployments with an unbilled period (Next_Billing_From
-    //                != null && Deployment_State != "Demo") and opens
-    //                Mark_Deployments_Billed pre-filled (or unfiltered if none matched).
+    // Purpose      : Filters selected All_Deployments rows to billable cycles
+    //                (Next_Billing_From != null && Deployment_State != "Demo"),
+    //                automatically resolves the dominant valid (Customer, Billing_Mode)
+    //                batch when mixed selections occur, and launches
+    //                Mark_Deployments_Billed silently in full same-window view.
     // Optimization : Reads directly from selected report collection. Zero extra query.
     // ==============================================================================
     sel_count = 0;
     try
     {
-        // 1. Keep deployments with a pending billing period (excluding Demo)
-        pending_ids = list();
+        // 1. Bucket billable selections by (Customer + Billing_Mode) in selection order
+        group_order = list();
+        group_counts = map();
+        group_cust = map();
+        group_mode = map();
+        group_ids_csv = map();
+        
         for each dep in selected_deployments
         {
             sel_count = sel_count + 1;
-            if(dep.Next_Billing_From != null && dep.Deployment_State != "Demo")
+            if(dep.Next_Billing_From != null && dep.Deployment_State != "Demo" && dep.Customer != null && (dep.Billing_Mode == "Fixed Monthly" || dep.Billing_Mode == "Pay Per Use"))
             {
-                pending_ids.add(dep.ID);
+                g_key = dep.Customer + "::" + dep.Billing_Mode;
+                if(!group_counts.containKey(g_key))
+                {
+                    group_order.add(g_key);
+                    group_counts.put(g_key, 1);
+                    group_cust.put(g_key, dep.Customer);
+                    group_mode.put(g_key, dep.Billing_Mode);
+                    group_ids_csv.put(g_key, "" + dep.ID);
+                }
+                else
+                {
+                    prev_c = group_counts.get(g_key);
+                    group_counts.put(g_key, prev_c + 1);
+                    prev_ids = group_ids_csv.get(g_key);
+                    group_ids_csv.put(g_key, prev_ids + "," + dep.ID);
+                }
             }
         }
         
-        // 2. Open Mark_Deployments_Billed in full same-window canvas for table preview
-        if(pending_ids.size() == 0)
+        // 2. Pick the dominant valid (Customer, Billing_Mode) batch cleanly
+        best_key = "";
+        best_cnt = 0;
+        for each k in group_order
+        {
+            k_cnt = group_counts.get(k);
+            if(k_cnt > best_cnt)
+            {
+                best_cnt = k_cnt;
+                best_key = k;
+            }
+        }
+        
+        // 3. Launch Mark_Deployments_Billed in full same-window canvas
+        if(best_key == "")
         {
             openUrl("#Form:Mark_Deployments_Billed?Return_Report=All_Deployments", "same window");
         }
         else
         {
-            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + pending_ids + "&Return_Report=All_Deployments", "same window");
+            dom_ids = group_ids_csv.get(best_key);
+            dom_cust = group_cust.get(best_key);
+            dom_mode_enc = group_mode.get(best_key).replaceAll(" ", "%20");
+            openUrl("#Form:Mark_Deployments_Billed?Deployments=" + dom_ids + "&Customer=" + dom_cust + "&Billing_Mode_Filter=" + dom_mode_enc + "&Return_Report=All_Deployments", "same window");
         }
     }
     catch (e)

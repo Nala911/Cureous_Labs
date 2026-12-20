@@ -5,9 +5,10 @@
 // File Path    : scripts/05_devices/stateless_bulk_create/2_2_Bulk_Create_Devices_onuserinput_device_rows.deluge
 // Fields Used  : [Device_Rows, Validation]
 // Cross-Forms  : [Devices, Lots, Product_Models, Offices]
-// Purpose      : Re-validates edited Device_Rows tabular text in real time and
-//                refreshes Validation so corrected errors clear immediately
-//                and any newly introduced row issues are highlighted.
+// Purpose      : Re-validates edited Device_Rows tabular text in real time without
+//                overwriting input.Device_Rows (prevents On User Input re-trigger
+//                flicker loops), hiding Validation at 0 errors and showing only
+//                actionable fixes when issues exist.
 // Optimization : Delegates to validate_bulk_device_rows (1 batch DB check).
 // ==============================================================================
 
@@ -18,5 +19,15 @@ if(val_res.get("_error") != null && val_res.get("_error") != "")
 }
 else
 {
-    input.Validation = val_res.get("reference_text").toString();
+    if(val_res.get("show_validation") == "true")
+    {
+        input.Validation = val_res.get("reference_text").toString();
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        input.Validation = "";
+        hide Validation;
+    }
 }

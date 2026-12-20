@@ -3,15 +3,12 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Deployment_State -> On User Input
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/2_2_Bulk_Deploy_Devices_onuserinput_deployment_state.deluge
-// Fields Used  : [Deployment_State, Billing_Mode, Deployment_Start_Date,
-//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
-//                 Select_Control_Units, Select_Overlays, Deployment_Rows,
-//                 Customer, Validation]
-// Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
-// Purpose      : Toggles Billing_Mode & billing cycle visibility between Rental
-//                and Demo, defaults billing dates if Billing_Mode is already set,
-//                and reformats Deployment_Rows (2-col vs 3-col) while preserving
-//                all existing pairings and custom rates.
+// Fields Used  : [Deployment_State, Billing_Mode, Select_Control_Units,
+//                 Select_Overlays, Deployment_Rows, Customer, Validation]
+// Cross-Forms  : [Devices, Deployments, Customers]
+// Purpose      : Toggles Billing_Mode visibility between Rental and Demo and
+//                reformats Deployment_Rows columns cleanly (4-col Demo vs 6/7-col
+//                Rental) while preserving pairings, dates, rates & notes.
 // Optimization : Calls generate_bulk_deployment_rows with sync_with_pickers=false.
 // ==============================================================================
 
@@ -19,66 +16,26 @@ if(input.Deployment_State == "Rental")
 {
     show Billing_Mode;
     enable Billing_Mode;
-    if(input.Billing_Mode != null && input.Billing_Mode != "")
-    {
-        show Next_Billing_From;
-        enable Next_Billing_From;
-        show Next_Billing_To;
-        enable Next_Billing_To;
-        hide Next_Billing_Period;
-        
-        if(input.Next_Billing_From == null)
-        {
-            if(input.Billing_Mode == "Pay Per Use")
-            {
-                input.Next_Billing_From = zoho.currentdate;
-            }
-            else if(input.Billing_Mode == "Fixed Monthly")
-            {
-                if(input.Deployment_Start_Date != null)
-                {
-                    input.Next_Billing_From = input.Deployment_Start_Date;
-                }
-                else
-                {
-                    input.Next_Billing_From = zoho.currentdate;
-                }
-            }
-        }
-        if(input.Next_Billing_From != null && input.Next_Billing_To == null)
-        {
-            b_day = input.Next_Billing_From.getDay();
-            cycle = thisapp.compute_billing_period(input.Next_Billing_From, input.Billing_Mode, b_day);
-            if(cycle.containKey("_error"))
-            {
-                alert cycle.get("_error");
-            }
-            else if(cycle.containKey("label"))
-            {
-                input.Next_Billing_To = cycle.get("to");
-                input.Next_Billing_Period = cycle.get("label");
-            }
-        }
-    }
-    else
-    {
-        hide Next_Billing_From;
-        hide Next_Billing_To;
-        hide Next_Billing_Period;
-    }
 }
 else
 {
     hide Billing_Mode;
-    hide Next_Billing_From;
-    hide Next_Billing_To;
-    hide Next_Billing_Period;
-    input.Billing_Mode = null;
-    input.Next_Billing_From = null;
-    input.Next_Billing_To = null;
-    input.Next_Billing_Period = null;
+    if(input.Billing_Mode != null && input.Billing_Mode != "")
+    {
+        input.Billing_Mode = null;
+    }
 }
 
-gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "", false);
+gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, "", false);
 input.Deployment_Rows = gen_res.get("rows_text");
-input.Validation = gen_res.get("preview_text");
+if(gen_res.get("show_validation") == "true")
+{
+    input.Validation = gen_res.get("preview_text");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
+}

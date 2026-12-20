@@ -3,16 +3,40 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Deployment_Rows -> On User Input
 // File Path    : scripts/07_deployments/stateless_bulk_deploy/2_8_Bulk_Deploy_Devices_onuserinput_deployment_rows.deluge
-// Fields Used  : [Deployment_Rows, Customer, Deployment_State, Billing_Mode,
-//                 Deployment_Start_Date, Next_Billing_From, Next_Billing_To,
-//                 Validation]
-// Cross-Forms  : [Devices, Product_Models, Deployments, Customers]
-// Purpose      : Live-validates manually edited Deployment_Rows (custom CU/OV
-//                swaps, direct pasted lines, or negotiated rate overrides) and
-//                refreshes Validation + Batch Invoice Total without
-//                overwriting user text.
-// Optimization : Single validator pass via validate_bulk_deployment_rows.
+// Fields Used  : [Deployment_Rows, Customer, Deployment_State, Billing_Mode, Validation]
+// Cross-Forms  : [Devices, Deployments, Customers, Rental_Items]
+// Purpose      : Live-validates manually edited Deployment_Rows, auto-calculates
+//                Fixed Monthly GST & Invoice_Amount ONLY when normalized text
+//                actually differs (Law 5 Rule 6 loop guard), and shows Validation
+//                only when errors exist.
+// Optimization : Single validator pass + normalized diff guard against cascades.
 // ==============================================================================
 
-val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, input.Deployment_Start_Date, input.Next_Billing_From, input.Next_Billing_To, "");
-input.Validation = val_res.get("preview_text");
+val_res = thisapp.validate_bulk_deployment_rows(input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, "");
+
+cur_cmp = "";
+if(input.Deployment_Rows != null)
+{
+    cur_cmp = input.Deployment_Rows.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+tgt_cmp = "";
+if(val_res.get("rows_text") != null)
+{
+    tgt_cmp = val_res.get("rows_text").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+if(tgt_cmp != "" && cur_cmp != tgt_cmp)
+{
+    input.Deployment_Rows = tgt_cmp;
+}
+
+if(val_res.get("show_validation") == "true")
+{
+    input.Validation = val_res.get("preview_text");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
+}

@@ -5,14 +5,14 @@
 // File Path    : scripts/05_devices/stateless_bulk_create/1_Bulk_Create_Devices_onload.deluge
 // Fields Used  : [Device_Rows, Validation, Return_Report]
 // Cross-Forms  : [Lots, Product_Models, Offices]
-// Purpose      : Hides Return_Report helper, locks Validation as read-only,
-//                and populates valid Lots, Product_Models, Offices, and Device
-//                Stages along with the Device_Rows template via generate_bulk_device_rows.
+// Purpose      : Hides Return_Report and Validation on load, locks Validation as
+//                read-only, and initializes the Device_Rows header template via
+//                generate_bulk_device_rows.
 // Optimization : Delegates all master list fetches to generate_bulk_device_rows.
 // ==============================================================================
 
 hide Return_Report;
-disable Validation;
+hide Validation;
 gen_res = thisapp.generate_bulk_device_rows("");
 if(gen_res.get("_error") != null && gen_res.get("_error") != "")
 {
@@ -21,5 +21,15 @@ if(gen_res.get("_error") != null && gen_res.get("_error") != "")
 else
 {
     input.Device_Rows = gen_res.get("device_rows_text").toString();
-    input.Validation = gen_res.get("reference_text").toString();
+    if(gen_res.get("show_validation") == "true")
+    {
+        input.Validation = gen_res.get("reference_text").toString();
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        input.Validation = "";
+        hide Validation;
+    }
 }

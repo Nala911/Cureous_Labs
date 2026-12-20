@@ -1,93 +1,35 @@
-map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, string deployment_state, string billing_mode, date start_date, date next_from, date next_to, string launch_note)
+map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, string deployment_state, string billing_mode, string launch_note)
 {
     // ==============================================================================
-    // Module Name  : Bulk Deploy Devices (Live Validator & Batch Rollup Builder)
+    // Module Name  : Bulk Deploy Devices (Live Validator & Mode-Aware Grid Parser)
     // Script Type  : Standalone Deluge Function (Namespace: Default)
     // Trigger Hook : Called by generate_bulk_deployment_rows, Bulk_Deploy_Devices
     //                workflows, and handle_bulk_deploy_devices
     // File Path    : scripts/functions/validate_bulk_deployment_rows.deluge
     // Fields Used  : [Serial_Number, Device_Type, Device_Stage, Device_State,
-    //                 Current_Customer, Product_Model, Product_Model_Name,
-    //                 Item_Name, Billing_Mode, Rate, Customer_Name, Deployment_Summary]
-    // Cross-Forms  : [Devices, Product_Models, Rental_Items, Deployments, Customers]
-    // Purpose      : Single source of truth for validating Deployment_Rows tabular
-    //                text in Bulk_Deploy_Devices and formatting a live dashboard in
-    //                Validation_Preview. Checks syntax, hardware type parity, readiness,
-    //                intra-batch duplicates, active Deployments conflicts, customer
-    //                custody, mixed-model pairings, and Fixed Monthly rates + 5% GST.
-    // Optimization : Total 6 batched queries regardless of batch size (Product_Models,
-    //                Rental_Items, Customers, Idle hint, batch Devices, batch Deployments).
+    //                 Current_Customer, Item_Name, Billing_Mode, Rate, Deployment_Summary]
+    // Cross-Forms  : [Devices, Rental_Items, Deployments, Customers]
+    // Purpose      : Single source of truth for validating mode-dependent
+    //                Deployment_Rows (no duplicate header date fields):
+    //                - Demo         : Control_Unit | Overlay | Start_Date | Notes
+    //                - Pay Per Use  : Control_Unit | Overlay | Start_Date | Daily_Rate | Discount | Next_Billing_From | Next_Billing_To | Notes
+    //                - Fixed Monthly: Control_Unit | Overlay | Start_Date | Monthly_Rate | Discount | GST | Invoice_Amount | Next_Billing_From | Next_Billing_To | Notes
+    //                Auto-computes Fixed Monthly GST (5%) & Invoice_Amount from
+    //                max(0, Monthly_Rate - Discount), formats aligned grid via
+    //                format_aligned_grid, and renders issue-only Validation HTML.
+    // Optimization : Flat scalar maps & at most 3 batched queries regardless of batch size.
     // ==============================================================================
     result = map();
     result.put("is_valid", "false");
     result.put("has_data_rows", "false");
     result.put("row_count", "0");
+    result.put("show_validation", "false");
     result.put("error_alert", "");
     result.put("preview_text", "");
+    result.put("rows_text", "");
     result.put("resolved_csv", "");
     try
     {
-        // 1. Preload Product_Models metadata & Fixed Monthly Rental_Items rate cheat-sheet
-        pm_name_map = map();
-        for each pm in Product_Models[ID != null] sort by Product_Model_Name asc
-        {
-            pm_name_map.put(pm.ID, pm.Product_Model_Name);
-        }
-        model_cheat_html = "";
-        for each ri in Rental_Items[Billing_Mode == "Fixed Monthly"] sort by Item_Name asc
-        {
-            r_val = 0.0;
-            if(ri.Rate != null && ri.Rate > 0)
-            {
-                r_val = ri.Rate;
-            }
-            if(r_val > 0)
-            {
-                model_cheat_html = model_cheat_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#334155;'><b>" + ri.Item_Name + "</b>: Rs. " + r_val.round(2) + "/mo</span>";
-            }
-            else
-            {
-                model_cheat_html = model_cheat_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#334155;'><b>" + ri.Item_Name + "</b>: Manual rate</span>";
-            }
-        }
-        if(model_cheat_html == "")
-        {
-            model_cheat_html = "<span style='font-size:11px;color:#64748b;'>No Fixed Monthly Rental Items onboarded yet.</span>";
-        }
-        
-        // 2. Customer header & idle-device custody hint (only when customer_id is selected)
-        cust_label = "(Not selected yet)";
-        idle_hint_line = "";
-        if(customer_id != null)
-        {
-            cust_rec = Customers[ID == customer_id];
-            if(cust_rec != null && cust_rec.Customer_Name != null)
-            {
-                cust_label = cust_rec.Customer_Name;
-            }
-            idle_sns = list();
-            for each idle_dev in Devices[Device_State == "Idle with Customer" && Current_Customer == customer_id && Device_Stage == "6 - Ready Condition"] sort by Serial_Number asc
-            {
-                if(idle_sns.size() < 8)
-                {
-                    idle_sns.add(idle_dev.Serial_Number);
-                }
-            }
-            if(idle_sns.size() > 0)
-            {
-                idle_csv = "";
-                for each i_sn in idle_sns
-                {
-                    if(idle_csv != "")
-                    {
-                        idle_csv = idle_csv + ", ";
-                    }
-                    idle_csv = idle_csv + i_sn;
-                }
-                idle_hint_line = "Ready stock already with customer: " + idle_csv;
-            }
-        }
-        
         eff_state = "Rental";
         if(deployment_state != null && deployment_state.trim() != "")
         {
@@ -98,9 +40,49 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
         {
             eff_mode = billing_mode.trim();
         }
-        needs_rate = (eff_state == "Rental" && eff_mode == "Fixed Monthly");
+        is_rental = (eff_state == "Rental");
+        needs_rate = (is_rental && eff_mode == "Fixed Monthly");
+        is_ppu = (is_rental && eff_mode == "Pay Per Use");
         
-        // 3. Parse Deployment_Rows lines into normalized tokens
+        header_line = "Control_Unit | Overlay | Start_Date | Notes";
+        if(needs_rate)
+        {
+            header_line = "Control_Unit | Overlay | Start_Date | Monthly_Rate | Discount | GST | Invoice_Amount | Next_Billing_From | Next_Billing_To | Notes";
+        }
+        else if(is_ppu)
+        {
+            header_line = "Control_Unit | Overlay | Start_Date | Daily_Rate | Discount | Next_Billing_From | Next_Billing_To | Notes";
+        }
+        
+        // 1. Preload Rental_Items rate chips (shown ONLY if a rate error occurs)
+        model_cheat_html = "";
+        if(is_rental && (eff_mode == "Fixed Monthly" || eff_mode == "Pay Per Use"))
+        {
+            rate_unit_lbl = "/mo";
+            if(is_ppu)
+            {
+                rate_unit_lbl = "/day";
+            }
+            for each ri in Rental_Items[Billing_Mode == eff_mode] sort by Item_Name asc
+            {
+                r_val = 0.0;
+                if(ri.Rate != null && ri.Rate > 0)
+                {
+                    r_val = ri.Rate;
+                }
+                if(r_val > 0)
+                {
+                    model_cheat_html = model_cheat_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#334155;'><b>" + ri.Item_Name + "</b>: Rs. " + r_val.round(2) + rate_unit_lbl + "</span>";
+                }
+            }
+        }
+        
+        // 2. Parse Deployment_Rows lines using mode-dependent column schemas
+        grid_lines = list();
+        grid_lines.add(header_line);
+        syntax_line_map = map();
+        row_order_nums = list();
+        
         parsed_rows = list();
         all_serials = list();
         syntax_errors = list();
@@ -109,8 +91,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
         if(deployment_rows_text != null && deployment_rows_text.trim() != "")
         {
             norm_rows = deployment_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
-            lines = norm_rows.toList("\n");
-            for each raw_line in lines
+            for each raw_line in norm_rows.toList("\n")
             {
                 line_trim = raw_line.trim();
                 if(line_trim != "")
@@ -119,32 +100,74 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                     if(!(line_upper.startsWith("CONTROL_UNIT") && line_upper.contains("|")))
                     {
                         row_num = row_num + 1;
+                        row_order_nums.add(row_num);
                         safe_line = line_trim + "|_END_";
                         cols = safe_line.toList("|");
-                        if(cols.size() < 3 || cols.size() > 4)
+                        p_cnt = cols.size() - 1;
+                        
+                        min_cols = 3;
+                        max_cols = 4;
+                        if(needs_rate)
                         {
-                            if(needs_rate)
-                            {
-                                syntax_errors.add("Row " + row_num + ": Expected 'Control_Unit | Overlay | Monthly_Rate' separated by '|'.");
-                            }
-                            else
-                            {
-                                syntax_errors.add("Row " + row_num + ": Expected 'Control_Unit | Overlay' separated by '|'.");
-                            }
+                            min_cols = 9;
+                            max_cols = 10;
+                        }
+                        else if(is_ppu)
+                        {
+                            min_cols = 7;
+                            max_cols = 8;
+                        }
+                        
+                        if(p_cnt < min_cols || p_cnt > max_cols)
+                        {
+                            syntax_errors.add("Row " + row_num + ": Expected columns '" + header_line + "' separated by '|'.");
+                            syntax_line_map.put(row_num, line_trim);
                         }
                         else
                         {
                             cu_sn = cols.get(0).toString().trim().toUpperCase();
                             ov_sn = cols.get(1).toString().trim().toUpperCase();
+                            start_raw = cols.get(2).toString().trim();
                             rate_raw = "";
-                            if(cols.size() == 4)
+                            disc_raw = "";
+                            from_raw = "";
+                            to_raw = "";
+                            notes_raw = "";
+                            
+                            if(needs_rate)
                             {
-                                rate_raw = cols.get(2).toString().trim();
+                                rate_raw = cols.get(3).toString().trim();
+                                disc_raw = cols.get(4).toString().trim();
+                                from_raw = cols.get(7).toString().trim();
+                                to_raw = cols.get(8).toString().trim();
+                                if(p_cnt == 10)
+                                {
+                                    notes_raw = cols.get(9).toString().trim();
+                                }
+                            }
+                            else if(is_ppu)
+                            {
+                                rate_raw = cols.get(3).toString().trim();
+                                disc_raw = cols.get(4).toString().trim();
+                                from_raw = cols.get(5).toString().trim();
+                                to_raw = cols.get(6).toString().trim();
+                                if(p_cnt == 8)
+                                {
+                                    notes_raw = cols.get(7).toString().trim();
+                                }
+                            }
+                            else
+                            {
+                                if(p_cnt == 4)
+                                {
+                                    notes_raw = cols.get(3).toString().trim();
+                                }
                             }
                             
                             if(cu_sn == "" && ov_sn == "")
                             {
                                 syntax_errors.add("Row " + row_num + ": Both Control_Unit and Overlay are blank. Remove empty row or enter at least 1 serial.");
+                                syntax_line_map.put(row_num, line_trim);
                             }
                             else
                             {
@@ -160,7 +183,13 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                                 r_map.put("num", row_num);
                                 r_map.put("cu", cu_sn);
                                 r_map.put("ov", ov_sn);
+                                r_map.put("start", start_raw);
                                 r_map.put("rate", rate_raw);
+                                r_map.put("disc", disc_raw);
+                                r_map.put("b_from", from_raw);
+                                r_map.put("b_to", to_raw);
+                                r_map.put("notes", notes_raw);
+                                r_map.put("raw", line_trim);
                                 parsed_rows.add(r_map);
                             }
                         }
@@ -169,14 +198,13 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             }
         }
         
-        // 4. Batched hardware & active-deployment lookup (at most 2 queries)
+        // 3. Batched hardware & active-deployment lookup (at most 2 queries)
         dev_id_map = map();
         dev_sn_map = map();
         dev_type_map = map();
         dev_stage_map = map();
         dev_state_map = map();
         dev_cust_map = map();
-        dev_pm_map = map();
         dev_ids = list();
         if(all_serials.size() > 0)
         {
@@ -189,7 +217,6 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 dev_stage_map.put(sn_key, d_rec.Device_Stage);
                 dev_state_map.put(sn_key, d_rec.Device_State);
                 dev_cust_map.put(sn_key, d_rec.Current_Customer);
-                dev_pm_map.put(sn_key, d_rec.Product_Model);
                 dev_ids.add(d_rec.ID);
             }
         }
@@ -215,21 +242,54 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             }
         }
         
-        // 5. Evaluate every parsed row in memory & accumulate totals
+        // Month maps for safe dd-MMM-yyyy date parsing
+        mon_num = map();
+        mon_num.put("JAN", 1);
+        mon_num.put("FEB", 2);
+        mon_num.put("MAR", 3);
+        mon_num.put("APR", 4);
+        mon_num.put("MAY", 5);
+        mon_num.put("JUN", 6);
+        mon_num.put("JUL", 7);
+        mon_num.put("AUG", 8);
+        mon_num.put("SEP", 9);
+        mon_num.put("OCT", 10);
+        mon_num.put("NOV", 11);
+        mon_num.put("DEC", 12);
+        
+        mon_title = map();
+        mon_title.put("JAN", "Jan");
+        mon_title.put("FEB", "Feb");
+        mon_title.put("MAR", "Mar");
+        mon_title.put("APR", "Apr");
+        mon_title.put("MAY", "May");
+        mon_title.put("JUN", "Jun");
+        mon_title.put("JUL", "Jul");
+        mon_title.put("AUG", "Aug");
+        mon_title.put("SEP", "Sep");
+        mon_title.put("OCT", "Oct");
+        mon_title.put("NOV", "Nov");
+        mon_title.put("DEC", "Dec");
+        
+        date_slots = list();
+        date_slots.add("start");
+        if(is_rental && (eff_mode == "Fixed Monthly" || eff_mode == "Pay Per Use"))
+        {
+            date_slots.add("b_from");
+            date_slots.add("b_to");
+        }
+        
+        // 4. Evaluate every parsed row in memory & build aligned grid lines (with Fixed Monthly auto-calc GST/Invoice)
         row_errors = list();
         for each syn_err in syntax_errors
         {
             row_errors.add(syn_err);
         }
-        row_notes = list();
-        breakdown_rows_html = "";
         resolved_lines = list();
         seen_serial_rows = map();
         seen_idle_custs = list();
-        
-        valid_count = 0;
-        batch_subtotal = 0.0;
-        batch_gst = 0.0;
+        has_rate_error = false;
+        out_line_by_num = map();
         
         for each r_info in parsed_rows
         {
@@ -237,17 +297,16 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             cu_sn = r_info.get("cu").toString();
             ov_sn = r_info.get("ov").toString();
             rate_str = r_info.get("rate").toString();
+            disc_str = r_info.get("disc").toString();
+            notes_str = r_info.get("notes").toString();
+            if(notes_str.contains("|"))
+            {
+                notes_str = notes_str.replaceAll("[|]", "/");
+            }
             
             r_ok = true;
-            r_has_note = false;
             cu_id_val = "0";
             ov_id_val = "0";
-            cu_desc = "-";
-            ov_desc = "-";
-            cu_pm_id = null;
-            ov_pm_id = null;
-            cu_pm_name = "";
-            ov_pm_name = "";
             
             // A. Control Unit verification
             if(cu_sn != "")
@@ -255,7 +314,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 if(seen_serial_rows.containKey(cu_sn))
                 {
                     prev_row = seen_serial_rows.get(cu_sn);
-                    row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' is duplicated (already listed on Row " + prev_row + ").");
+                    row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' is duplicated (already on Row " + prev_row + "). Remove duplicate.");
                     r_ok = false;
                 }
                 else
@@ -267,7 +326,6 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 {
                     row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' does not exist in Devices.");
                     r_ok = false;
-                    cu_desc = cu_sn + " (?)";
                 }
                 else
                 {
@@ -277,39 +335,27 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                     cu_rec_stage = dev_stage_map.get(cu_sn);
                     cu_rec_state = dev_state_map.get(cu_sn);
                     cu_rec_cust = dev_cust_map.get(cu_sn);
-                    cu_rec_pm = dev_pm_map.get(cu_sn);
                     
                     cu_id_val = "" + cu_rec_id;
-                    if(cu_rec_pm != null && pm_name_map.containKey(cu_rec_pm))
-                    {
-                        cu_pm_id = cu_rec_pm;
-                        cu_pm_name = pm_name_map.get(cu_rec_pm);
-                        cu_desc = cu_rec_sn + " (" + cu_pm_name + ")";
-                    }
-                    else
-                    {
-                        cu_desc = cu_rec_sn;
-                    }
-                    
                     if(cu_rec_type != "Control Unit")
                     {
-                        row_errors.add("Row " + r_no + ": '" + cu_rec_sn + "' is an " + cu_rec_type + ", not a Control Unit.");
+                        row_errors.add("Row " + r_no + ": '" + cu_rec_sn + "' is an " + cu_rec_type + ", not a Control Unit. Move it to the Overlay column.");
                         r_ok = false;
                     }
                     if(cu_rec_stage != "6 - Ready Condition")
                     {
-                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is at stage '" + cu_rec_stage + "' (must be '6 - Ready Condition').");
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is at stage '" + cu_rec_stage + "'. Replace with a '6 - Ready Condition' unit.");
                         r_ok = false;
                     }
                     if(cu_rec_state != "Available in Stock" && cu_rec_state != "Idle with Customer")
                     {
-                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' has state '" + cu_rec_state + "' (cannot deploy).");
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' has state '" + cu_rec_state + "'. Remove or replace with an Available unit.");
                         r_ok = false;
                     }
                     if(conflict_by_dev.containKey(cu_rec_id))
                     {
                         c_lbl = conflict_by_dev.get(cu_rec_id);
-                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is already in open deployment '" + c_lbl + "'.");
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is already in open deployment '" + c_lbl + "'. Close or swap it first.");
                         r_ok = false;
                     }
                     if(cu_rec_state == "Idle with Customer" && cu_rec_cust != null)
@@ -324,11 +370,6 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                             row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is 'Idle with Customer' at a different customer site.");
                             r_ok = false;
                         }
-                        else if(customer_id == null)
-                        {
-                            row_notes.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is 'Idle with Customer' - select the matching Customer.");
-                            r_has_note = true;
-                        }
                     }
                 }
             }
@@ -339,7 +380,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 if(seen_serial_rows.containKey(ov_sn))
                 {
                     prev_row = seen_serial_rows.get(ov_sn);
-                    row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' is duplicated (already listed on Row " + prev_row + ").");
+                    row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' is duplicated (already on Row " + prev_row + "). Remove duplicate.");
                     r_ok = false;
                 }
                 else
@@ -351,7 +392,6 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 {
                     row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' does not exist in Devices.");
                     r_ok = false;
-                    ov_desc = ov_sn + " (?)";
                 }
                 else
                 {
@@ -361,39 +401,27 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                     ov_rec_stage = dev_stage_map.get(ov_sn);
                     ov_rec_state = dev_state_map.get(ov_sn);
                     ov_rec_cust = dev_cust_map.get(ov_sn);
-                    ov_rec_pm = dev_pm_map.get(ov_sn);
                     
                     ov_id_val = "" + ov_rec_id;
-                    if(ov_rec_pm != null && pm_name_map.containKey(ov_rec_pm))
-                    {
-                        ov_pm_id = ov_rec_pm;
-                        ov_pm_name = pm_name_map.get(ov_rec_pm);
-                        ov_desc = ov_rec_sn + " (" + ov_pm_name + ")";
-                    }
-                    else
-                    {
-                        ov_desc = ov_rec_sn;
-                    }
-                    
                     if(ov_rec_type != "Overlay")
                     {
-                        row_errors.add("Row " + r_no + ": '" + ov_rec_sn + "' is a " + ov_rec_type + ", not an Overlay.");
+                        row_errors.add("Row " + r_no + ": '" + ov_rec_sn + "' is a " + ov_rec_type + ", not an Overlay. Move it to the Control_Unit column.");
                         r_ok = false;
                     }
                     if(ov_rec_stage != "6 - Ready Condition")
                     {
-                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is at stage '" + ov_rec_stage + "' (must be '6 - Ready Condition').");
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is at stage '" + ov_rec_stage + "'. Replace with a '6 - Ready Condition' overlay.");
                         r_ok = false;
                     }
                     if(ov_rec_state != "Available in Stock" && ov_rec_state != "Idle with Customer")
                     {
-                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' has state '" + ov_rec_state + "' (cannot deploy).");
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' has state '" + ov_rec_state + "'. Remove or replace with an Available overlay.");
                         r_ok = false;
                     }
                     if(conflict_by_dev.containKey(ov_rec_id))
                     {
                         c_lbl = conflict_by_dev.get(ov_rec_id);
-                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is already in open deployment '" + c_lbl + "'.");
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is already in open deployment '" + c_lbl + "'. Close or swap it first.");
                         r_ok = false;
                     }
                     if(ov_rec_state == "Idle with Customer" && ov_rec_cust != null)
@@ -408,71 +436,272 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                             row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is 'Idle with Customer' at a different customer site.");
                             r_ok = false;
                         }
-                        else if(customer_id == null)
+                    }
+                }
+            }
+            
+            // C. Per-Row Date Validation (Start_Date + Next_Billing_From/To for Rental)
+            norm_start_s = "";
+            norm_from_s = "";
+            norm_to_s = "";
+            dt_from_obj = null;
+            dt_to_obj = null;
+            
+            for each d_slot in date_slots
+            {
+                d_label = "Start_Date";
+                if(d_slot == "b_from")
+                {
+                    d_label = "Next_Billing_From";
+                }
+                else if(d_slot == "b_to")
+                {
+                    d_label = "Next_Billing_To";
+                }
+                d_raw = r_info.get(d_slot).toString().trim();
+                if(d_raw == "")
+                {
+                    row_errors.add("Row " + r_no + ": " + d_label + " is required (use dd-MMM-yyyy, e.g., 20-Dec-2026).");
+                    r_ok = false;
+                }
+                else
+                {
+                    dp = d_raw.toList("-");
+                    if(dp.size() != 3)
+                    {
+                        row_errors.add("Row " + r_no + ": Invalid " + d_label + " '" + d_raw + "'. Use dd-MMM-yyyy (e.g., 20-Dec-2026).");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        dd_s = dp.get(0).trim();
+                        dm_s = dp.get(1).trim().toUpperCase();
+                        dy_s = dp.get(2).trim();
+                        if(!dd_s.isNumber() || !dy_s.isNumber() || dy_s.length() != 4 || !mon_num.containKey(dm_s))
                         {
-                            row_notes.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is 'Idle with Customer' - select the matching Customer.");
-                            r_has_note = true;
+                            row_errors.add("Row " + r_no + ": Invalid " + d_label + " '" + d_raw + "'. Use dd-MMM-yyyy (e.g., 20-Dec-2026).");
+                            r_ok = false;
+                        }
+                        else
+                        {
+                            dd_n = dd_s.toLong();
+                            dm_n = mon_num.get(dm_s);
+                            dy_n = dy_s.toLong();
+                            max_d = 31;
+                            if(dm_n == 4 || dm_n == 6 || dm_n == 9 || dm_n == 11)
+                            {
+                                max_d = 30;
+                            }
+                            else if(dm_n == 2)
+                            {
+                                max_d = 28;
+                                if((dy_n % 4 == 0 && dy_n % 100 != 0) || (dy_n % 400 == 0))
+                                {
+                                    max_d = 29;
+                                }
+                            }
+                            if(dd_n < 1 || dd_n > max_d || dy_n < 2000 || dy_n > 2099)
+                            {
+                                row_errors.add("Row " + r_no + ": Day/year out of range in " + d_label + " '" + d_raw + "'.");
+                                r_ok = false;
+                            }
+                            else
+                            {
+                                dd_pad = "" + dd_n;
+                                if(dd_n < 10)
+                                {
+                                    dd_pad = "0" + dd_n;
+                                }
+                                norm_d = dd_pad + "-" + mon_title.get(dm_s) + "-" + dy_n;
+                                dt_obj = norm_d.toDate("dd-MMM-yyyy");
+                                if(d_slot == "start")
+                                {
+                                    norm_start_s = norm_d;
+                                }
+                                else if(d_slot == "b_from")
+                                {
+                                    norm_from_s = norm_d;
+                                    dt_from_obj = dt_obj;
+                                }
+                                else if(d_slot == "b_to")
+                                {
+                                    norm_to_s = norm_d;
+                                    dt_to_obj = dt_obj;
+                                }
+                            }
                         }
                     }
                 }
             }
             
-            // C. Mixed-Model Pair Notice (Non-blocking safety check)
-            if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
+            if(dt_from_obj != null && dt_to_obj != null && dt_to_obj < dt_from_obj)
             {
-                row_notes.add("Row " + r_no + ": Mixed models (" + cu_pm_name + " CU + " + ov_pm_name + " OV) - confirm pairing is intentional.");
-                r_has_note = true;
+                row_errors.add("Row " + r_no + ": Next_Billing_To (" + norm_to_s + ") cannot be earlier than Next_Billing_From (" + norm_from_s + ").");
+                r_ok = false;
             }
             
-            // D. Fixed Monthly Rate Validation
+            // D. Rate, Discount, and Fixed Monthly GST / Invoice_Amount Calculation
             row_rate_val = 0.0;
-            rate_cell_txt = "-";
+            row_rate_csv = "";
+            row_disc_val = 0.0;
+            gst_out = "";
+            inv_out = "";
             if(needs_rate)
             {
+                rate_ok = true;
+                disc_ok = true;
                 clean_rate = rate_str.replaceAll(",", "").replaceAll("Rs.", "").replaceAll("RS.", "").trim();
                 if(clean_rate == "")
                 {
-                    row_errors.add("Row " + r_no + ": Monthly Rate is required for Fixed Monthly billing (e.g., '| 8500').");
+                    row_errors.add("Row " + r_no + ": Monthly_Rate is required for Fixed Monthly billing.");
                     r_ok = false;
-                    rate_cell_txt = "<span style='color:#dc2626;font-weight:600;'>Missing</span>";
+                    rate_ok = false;
+                    has_rate_error = true;
                 }
                 else if(!isNumber(clean_rate))
                 {
-                    row_errors.add("Row " + r_no + ": Invalid Monthly Rate '" + rate_str + "'. Enter a positive number.");
+                    row_errors.add("Row " + r_no + ": Invalid Monthly_Rate '" + rate_str + "'. Enter a positive number.");
                     r_ok = false;
-                    rate_cell_txt = "<span style='color:#dc2626;font-weight:600;'>Invalid</span>";
+                    rate_ok = false;
+                    has_rate_error = true;
                 }
                 else
                 {
                     row_rate_val = clean_rate.toDecimal();
                     if(row_rate_val <= 0)
                     {
-                        row_errors.add("Row " + r_no + ": Monthly Rate must be greater than 0 (got " + row_rate_val + ").");
+                        row_errors.add("Row " + r_no + ": Monthly_Rate must be greater than 0 (got " + row_rate_val + ").");
                         r_ok = false;
-                        rate_cell_txt = "<span style='color:#dc2626;font-weight:600;'>&lt;= 0</span>";
+                        rate_ok = false;
+                        has_rate_error = true;
                     }
                     else
                     {
-                        row_gst = (row_rate_val * 0.05).round(2);
-                        batch_subtotal = batch_subtotal + row_rate_val;
-                        batch_gst = batch_gst + row_gst;
-                        rate_cell_txt = "Rs. " + row_rate_val.round(2);
+                        row_rate_csv = "" + row_rate_val;
                     }
                 }
+                
+                clean_disc = disc_str.replaceAll(",", "").replaceAll("Rs.", "").replaceAll("RS.", "").trim();
+                if(clean_disc != "")
+                {
+                    if(!isNumber(clean_disc))
+                    {
+                        row_errors.add("Row " + r_no + ": Invalid Discount '" + disc_str + "'. Enter a non-negative number.");
+                        r_ok = false;
+                        disc_ok = false;
+                    }
+                    else
+                    {
+                        row_disc_val = clean_disc.toDecimal();
+                        if(row_disc_val < 0)
+                        {
+                            row_errors.add("Row " + r_no + ": Discount cannot be negative (got " + row_disc_val + ").");
+                            r_ok = false;
+                            disc_ok = false;
+                        }
+                    }
+                }
+                if(rate_ok && disc_ok && row_disc_val > row_rate_val)
+                {
+                    row_errors.add("Row " + r_no + ": Discount (" + row_disc_val + ") cannot exceed Monthly_Rate (" + row_rate_val + ").");
+                    r_ok = false;
+                    disc_ok = false;
+                }
+                
+                if(rate_ok && disc_ok)
+                {
+                    taxable_val = (row_rate_val - row_disc_val).round(2);
+                    gst_dec = (taxable_val * 0.05).round(2);
+                    inv_dec = (taxable_val + gst_dec).round(2);
+                    
+                    g_s = "" + gst_dec;
+                    if(!g_s.contains("."))
+                    {
+                        g_s = g_s + ".00";
+                    }
+                    else if(g_s.toList(".").get(1).length() == 1)
+                    {
+                        g_s = g_s + "0";
+                    }
+                    gst_out = g_s;
+                    
+                    i_s = "" + inv_dec;
+                    if(!i_s.contains("."))
+                    {
+                        i_s = i_s + ".00";
+                    }
+                    else if(i_s.toList(".").get(1).length() == 1)
+                    {
+                        i_s = i_s + "0";
+                    }
+                    inv_out = i_s;
+                }
+                out_line_by_num.put(r_no, cu_sn + " | " + ov_sn + " | " + r_info.get("start").toString() + " | " + rate_str + " | " + disc_str + " | " + gst_out + " | " + inv_out + " | " + r_info.get("b_from").toString() + " | " + r_info.get("b_to").toString() + " | " + r_info.get("notes").toString());
             }
-            
-            badge_html = "<span style='display:inline-block;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;'>Ready</span>";
-            if(!r_ok)
+            else if(is_ppu)
             {
-                badge_html = "<span style='display:inline-block;background:#fee2e2;color:#991b1b;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;'>Fix</span>";
+                has_ppu_rate = false;
+                clean_rate = rate_str.replaceAll(",", "").replaceAll("Rs.", "").replaceAll("RS.", "").trim();
+                if(clean_rate != "")
+                {
+                    if(!isNumber(clean_rate))
+                    {
+                        row_errors.add("Row " + r_no + ": Invalid Daily_Rate '" + rate_str + "'. Enter a non-negative number.");
+                        r_ok = false;
+                        has_rate_error = true;
+                    }
+                    else
+                    {
+                        row_rate_val = clean_rate.toDecimal();
+                        if(row_rate_val < 0)
+                        {
+                            row_errors.add("Row " + r_no + ": Daily_Rate cannot be negative (got " + row_rate_val + ").");
+                            r_ok = false;
+                            has_rate_error = true;
+                        }
+                        else
+                        {
+                            has_ppu_rate = true;
+                            row_rate_csv = "" + row_rate_val;
+                        }
+                    }
+                }
+                
+                disc_ok = true;
+                clean_disc = disc_str.replaceAll(",", "").replaceAll("Rs.", "").replaceAll("RS.", "").trim();
+                if(clean_disc != "")
+                {
+                    if(!isNumber(clean_disc))
+                    {
+                        row_errors.add("Row " + r_no + ": Invalid Discount '" + disc_str + "'. Enter a non-negative number.");
+                        r_ok = false;
+                        disc_ok = false;
+                    }
+                    else
+                    {
+                        row_disc_val = clean_disc.toDecimal();
+                        if(row_disc_val < 0)
+                        {
+                            row_errors.add("Row " + r_no + ": Discount cannot be negative (got " + row_disc_val + ").");
+                            r_ok = false;
+                            disc_ok = false;
+                        }
+                    }
+                }
+                if(has_ppu_rate && disc_ok && row_disc_val > row_rate_val)
+                {
+                    row_errors.add("Row " + r_no + ": Discount (" + row_disc_val + ") cannot exceed Daily_Rate (" + row_rate_val + ").");
+                    r_ok = false;
+                }
+                out_line_by_num.put(r_no, cu_sn + " | " + ov_sn + " | " + r_info.get("start").toString() + " | " + rate_str + " | " + disc_str + " | " + r_info.get("b_from").toString() + " | " + r_info.get("b_to").toString() + " | " + r_info.get("notes").toString());
             }
             else
             {
-                valid_count = valid_count + 1;
-                if(r_has_note)
-                {
-                    badge_html = "<span style='display:inline-block;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;'>Check</span>";
-                }
+                out_line_by_num.put(r_no, cu_sn + " | " + ov_sn + " | " + r_info.get("start").toString() + " | " + r_info.get("notes").toString());
+            }
+            
+            if(r_ok)
+            {
                 res_cu_sn = "";
                 if(cu_sn != "" && dev_sn_map.containKey(cu_sn))
                 {
@@ -483,158 +712,63 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 {
                     res_ov_sn = dev_sn_map.get(ov_sn);
                 }
-                resolved_lines.add(cu_id_val + "|" + ov_id_val + "|" + row_rate_val + "|" + res_cu_sn + "|" + res_ov_sn);
+                resolved_lines.add(cu_id_val + "|" + ov_id_val + "|" + row_rate_csv + "|" + res_cu_sn + "|" + res_ov_sn + "|" + norm_start_s + "|" + norm_from_s + "|" + norm_to_s + "|" + notes_str + "|" + row_disc_val);
             }
-            
-            mix_tag = "";
-            if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
-            {
-                mix_tag = " <span style='color:#b45309;font-size:11px;'>(Mixed)</span>";
-            }
-            tr_bg = "#ffffff";
-            if(!r_ok)
-            {
-                tr_bg = "#fff5f5";
-            }
-            row_cells = "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#64748b;'>" + r_no + "</td>";
-            row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;'>" + cu_desc + "</td>";
-            row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;'>" + ov_desc + mix_tag + "</td>";
-            if(needs_rate)
-            {
-                row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;white-space:nowrap;'>" + rate_cell_txt + "</td>";
-            }
-            row_cells = row_cells + "<td style='padding:6px 8px;border-bottom:1px solid #e2e8f0;'>" + badge_html + "</td>";
-            breakdown_rows_html = breakdown_rows_html + "<tr style='background:" + tr_bg + ";'>" + row_cells + "</tr>";
         }
+        
+        // Reconstruct aligned grid rows in original line order (preserving syntax-error lines verbatim)
+        for each idx_num in row_order_nums
+        {
+            if(syntax_line_map.containKey(idx_num))
+            {
+                grid_lines.add(syntax_line_map.get(idx_num));
+            }
+            else if(out_line_by_num.containKey(idx_num))
+            {
+                grid_lines.add(out_line_by_num.get(idx_num));
+            }
+        }
+        aligned_rows_text = thisapp.format_aligned_grid(grid_lines);
+        result.put("rows_text", aligned_rows_text);
         
         if(seen_idle_custs.size() > 1)
         {
             row_errors.add("Batch Custody Conflict: Selected 'Idle with Customer' devices belong to " + seen_idle_custs.size() + " different customers.");
         }
         
-        // 6. Compute Status, Error Alert & Preview Text
+        // 5. Issue-Only Validation HTML (strictly hidden when 0 errors & no launch notice)
         total_rows = row_num;
         has_rows = (total_rows > 0);
-        header_ready = true;
-        header_notes = list();
-        if(customer_id == null)
-        {
-            header_notes.add("Select Customer before submitting.");
-        }
-        if(eff_state == "Rental" && eff_mode == "")
-        {
-            header_notes.add("Select Billing Mode (Fixed Monthly or Pay Per Use).");
-        }
-        if(eff_state == "Rental" && next_from != null && next_to != null && next_to < next_from)
-        {
-            row_errors.add("Billing Period Invalid: Next Billing To cannot be earlier than Next Billing From.");
-        }
-        
         is_ok = (has_rows && row_errors.size() == 0);
+        has_launch = (launch_note != null && launch_note.trim() != "");
         
-        banner_bg = "#ecfdf5";
-        banner_bd = "#a7f3d0";
-        banner_fg = "#065f46";
-        banner_title = "READY TO DEPLOY";
-        banner_sub = total_rows + " deployment(s) validated with 0 errors.";
-        if(!has_rows)
+        preview_out = "";
+        show_val = "false";
+        if(row_errors.size() > 0 || has_launch)
         {
-            banner_bg = "#eff6ff";
-            banner_bd = "#bfdbfe";
-            banner_fg = "#1e40af";
-            banner_title = "WAITING FOR DEVICES";
-            banner_sub = "Select Control Units / Overlays or enter rows in Deployment Rows.";
-            header_ready = false;
-        }
-        else if(row_errors.size() > 0)
-        {
-            banner_bg = "#fef2f2";
-            banner_bd = "#fecaca";
-            banner_fg = "#991b1b";
-            banner_title = "FIX " + row_errors.size() + " ISSUE(S) BEFORE SUBMITTING";
-            banner_sub = "Valid rows: " + valid_count + " of " + total_rows + ". Review fixes below.";
-            header_ready = false;
-        }
-        else if(header_notes.size() > 0)
-        {
-            banner_bg = "#fffbeb";
-            banner_bd = "#fde68a";
-            banner_fg = "#92400e";
-            banner_title = total_rows + " ROW(S) VALID - COMPLETE REQUIRED FIELDS";
-            banner_sub = "Fill in the remaining header selection(s) before deploying.";
-        }
-        
-        preview_out = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;color:#1e293b;line-height:1.45;'>";
-        preview_out = preview_out + "<div style='background:" + banner_bg + ";border:1px solid " + banner_bd + ";color:" + banner_fg + ";border-radius:8px;padding:10px 12px;margin-bottom:8px;'>";
-        preview_out = preview_out + "<div style='font-weight:700;font-size:13px;'>" + banner_title + "</div>";
-        preview_out = preview_out + "<div style='font-size:12px;margin-top:2px;'>" + banner_sub + "</div></div>";
-        
-        if(launch_note != null && launch_note.trim() != "")
-        {
-            preview_out = preview_out + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:7px 10px;margin-bottom:8px;font-size:12px;'><b>Notice:</b> " + launch_note.trim() + "</div>";
-        }
-        
-        if(idle_hint_line != "" || (needs_rate && has_rows))
-        {
-            preview_out = preview_out + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
-            if(idle_hint_line != "")
+            show_val = "true";
+            preview_out = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;line-height:1.45;'>";
+            if(has_launch)
             {
-                preview_out = preview_out + "<div style='color:#0369a1;font-size:11.5px;'><b>Idle at Site:</b> " + idle_hint_line + "</div>";
+                preview_out = preview_out + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:7px 10px;margin-bottom:8px;font-size:12px;'><b>Notice:</b> " + launch_note.trim() + "</div>";
             }
-            if(needs_rate && has_rows)
+            if(row_errors.size() > 0)
             {
-                batch_total = batch_subtotal + batch_gst;
-                top_sep = "";
-                if(idle_hint_line != "")
+                preview_out = preview_out + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;margin-bottom:8px;'>";
+                preview_out = preview_out + "<div style='font-weight:700;font-size:12.5px;margin-bottom:5px;'>Fix " + row_errors.size() + " Issue(s):</div><ol style='margin:0;padding-left:18px;'>";
+                for each e_line in row_errors
                 {
-                    top_sep = "margin-top:5px;padding-top:5px;border-top:1px solid #e2e8f0;";
+                    preview_out = preview_out + "<li style='margin-bottom:3px;'>" + e_line + "</li>";
                 }
-                preview_out = preview_out + "<div style='" + top_sep + "font-weight:600;color:#0f172a;'>Batch Total: Subtotal Rs. " + batch_subtotal.round(2) + " + 5% GST Rs. " + batch_gst.round(2) + " = <span style='color:#1d4ed8;'>Rs. " + batch_total.round(2) + "</span></div>";
+                preview_out = preview_out + "</ol></div>";
+            }
+            if(has_rate_error && model_cheat_html != "")
+            {
+                preview_out = preview_out + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:11.5px;color:#475569;'><b>Reference Rates:</b><div style='margin-top:3px;'>" + model_cheat_html + "</div></div>";
             }
             preview_out = preview_out + "</div>";
         }
         
-        if(header_notes.size() > 0 && has_rows)
-        {
-            preview_out = preview_out + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
-            preview_out = preview_out + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>Missing Required Fields:</div><ul style='margin:0;padding-left:18px;'>";
-            for each h_note in header_notes
-            {
-                preview_out = preview_out + "<li>" + h_note + "</li>";
-            }
-            preview_out = preview_out + "</ul></div>";
-        }
-        
-        if(row_errors.size() > 0)
-        {
-            preview_out = preview_out + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
-            preview_out = preview_out + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>How to Fix:</div><ol style='margin:0;padding-left:18px;'>";
-            for each e_line in row_errors
-            {
-                preview_out = preview_out + "<li style='margin-bottom:2px;'>" + e_line + "</li>";
-            }
-            preview_out = preview_out + "</ol></div>";
-        }
-        
-        if(row_notes.size() > 0)
-        {
-            preview_out = preview_out + "<div style='background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:8px 12px;margin-bottom:8px;'>";
-            preview_out = preview_out + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>Pairing Notes:</div><ul style='margin:0;padding-left:18px;'>";
-            for each n_line in row_notes
-            {
-                preview_out = preview_out + "<li>" + n_line + "</li>";
-            }
-            preview_out = preview_out + "</ul></div>";
-        }
-        
-        if(needs_rate && row_errors.size() > 0)
-        {
-            preview_out = preview_out + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;font-size:11.5px;color:#475569;'>";
-            preview_out = preview_out + "<div><b>Reference Rates:</b></div><div style='margin-top:3px;'>" + model_cheat_html + "</div></div>";
-        }
-        preview_out = preview_out + "</div>";
-        
-        // Build compact alert string for Submit validation failures
         alert_str = "";
         if(row_errors.size() > 0)
         {
@@ -651,7 +785,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             if(row_errors.size() > 8)
             {
                 rem = row_errors.size() - 8;
-                alert_str = alert_str + "...and " + rem + " more (see Validation & Batch Summary).";
+                alert_str = alert_str + "...and " + rem + " more.";
             }
         }
         
@@ -671,6 +805,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
         result.put("is_valid", is_ok.toString());
         result.put("has_data_rows", has_rows.toString());
         result.put("row_count", "" + total_rows);
+        result.put("show_validation", show_val);
         result.put("error_alert", alert_str);
         result.put("preview_text", preview_out);
         result.put("resolved_csv", resolved_out);
@@ -681,6 +816,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
         err_log = thisapp.format_error_log("validate_bulk_deployment_rows", "scripts/functions/validate_bulk_deployment_rows.deluge", "Bulk Deploy Validator", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
         result.put("error_alert", err_log);
         result.put("preview_text", err_log);
+        result.put("show_validation", "true");
     }
     return result;
 }

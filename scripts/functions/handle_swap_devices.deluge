@@ -151,6 +151,7 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                         old_billing_mode = old_dep.Billing_Mode;
                         old_rental_item = old_dep.Rental_Item;
                         old_rental_rate = old_dep.Rental_Rate;
+                        old_discount = old_dep.Discount;
                         old_gst = old_dep.GST_Amount;
                         old_inv_amt = old_dep.Invoice_Amount;
                         old_bill_day = old_dep.Billing_Day;
@@ -163,6 +164,7 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                         new_billing_mode = null;
                         new_rental_item = null;
                         new_rental_rate = null;
+                        new_discount = null;
                         new_gst = null;
                         new_inv_amt = null;
                         new_bill_day = null;
@@ -229,6 +231,7 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 if(old_billing_mode == "Fixed Monthly")
                                 {
                                     new_rental_rate = old_rental_rate;
+                                    new_discount = old_discount;
                                     new_gst = old_gst;
                                     new_inv_amt = old_inv_amt;
                                     new_bill_day = old_bill_day;
@@ -243,6 +246,8 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 }
                                 else if(old_billing_mode == "Pay Per Use")
                                 {
+                                    new_rental_rate = old_rental_rate;
+                                    new_discount = old_discount;
                                     if(old_next_from != null && swap_date < old_next_from)
                                     {
                                         old_dep.Next_Billing_From = null;
@@ -273,6 +278,7 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 Billing_Mode = new_billing_mode
                                 Rental_Item = new_rental_item
                                 Rental_Rate = new_rental_rate
+                                Discount = new_discount
                                 GST_Amount = new_gst
                                 Invoice_Amount = new_inv_amt
                                 Billing_Day = new_bill_day

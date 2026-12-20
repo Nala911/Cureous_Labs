@@ -3,12 +3,12 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Deployments -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge
-// Fields Used  : [Customer, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
+// Fields Used  : [Customer, Billing_Mode_Filter, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
-// Purpose      : Populates/merges editable Device_Usages rows whenever selected
-//                Deployments change, enables/disables Billing_Action cleanly
-//                without clear/ui.add cascades, and refreshes Validation plus
-//                gated Invoice_Preview HTML.
+// Purpose      : Populates/merges aligned Device_Usages rows whenever selected
+//                Deployments change, enables Billing_Action for Fixed Monthly
+//                (locking to Mark as Billed for Pay Per Use), and shows Validation
+//                only when errors exist.
 // Optimization : Delegates all batch reads & grouping to generate_mark_billed_usages.
 // ==============================================================================
 
@@ -24,8 +24,27 @@ if(input.Deployments != null)
     }
 }
 
-gen_res = thisapp.generate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, input.Invoice_Date, input.Billing_Action);
-input.Device_Usages = gen_res.get("usages_text");
+eff_mode = "";
+if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
+{
+    eff_mode = input.Billing_Mode_Filter;
+}
+
+gen_res = thisapp.generate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, eff_mode, input.Invoice_Date, input.Billing_Action);
+cur_cmp = "";
+if(input.Device_Usages != null)
+{
+    cur_cmp = input.Device_Usages.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+tgt_cmp = "";
+if(gen_res.get("usages_text") != null)
+{
+    tgt_cmp = gen_res.get("usages_text").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+if(cur_cmp != tgt_cmp)
+{
+    input.Device_Usages = tgt_cmp;
+}
 if(sel_ids.size() > 0)
 {
     enable Device_Usages;
@@ -35,7 +54,7 @@ else
     disable Device_Usages;
 }
 
-if(gen_res.get("allow_invoice_actions") == "true")
+if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0)
 {
     enable Billing_Action;
 }
@@ -48,7 +67,7 @@ else
     disable Billing_Action;
 }
 
-if(input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice")
+if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0 && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))
 {
     show Invoice_Preview;
     disable Invoice_Preview;
@@ -60,4 +79,14 @@ else
     hide Invoice_Preview;
 }
 
-input.Validation = gen_res.get("validation_html");
+if(gen_res.get("show_validation") == "true")
+{
+    input.Validation = gen_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
+}

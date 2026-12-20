@@ -3,18 +3,29 @@
 // Script Type  : Form Workflow (On User Input)
 // Trigger Hook : Created or Edited -> Field Actions -> Rental_Rate -> On User Input
 // File Path    : scripts/07_deployments/form_deployments/2_5_Deployments_onuserinput_rental_rate.deluge
-// Fields Used  : [Rental_Rate, GST_Amount, Invoice_Amount]
+// Fields Used  : [Billing_Mode, Rental_Rate, Discount, GST_Amount, Invoice_Amount]
 // Cross-Forms  : None
-// Purpose      : Auto-calculates 5% GST_Amount and total Invoice_Amount whenever
-//                Rental_Rate is entered or modified for a Fixed Monthly rental.
+// Purpose      : Auto-calculates 5% GST_Amount and total Invoice_Amount from
+//                max(0, Rental_Rate - Discount) only for Fixed Monthly rentals;
+//                keeps GST_Amount and Invoice_Amount null for Pay Per Use.
 // Optimization : Zero database queries. Runs in <1ms.
 // ==============================================================================
 
-if(input.Rental_Rate != null)
+if(input.Billing_Mode == "Fixed Monthly" && input.Rental_Rate != null)
 {
-    gst_val = (input.Rental_Rate * 0.05).round(2);
+    disc_val = 0.0;
+    if(input.Discount != null)
+    {
+        disc_val = input.Discount;
+    }
+    taxable_val = input.Rental_Rate - disc_val;
+    if(taxable_val < 0)
+    {
+        taxable_val = 0.0;
+    }
+    gst_val = (taxable_val * 0.05).round(2);
     input.GST_Amount = gst_val;
-    input.Invoice_Amount = input.Rental_Rate + gst_val;
+    input.Invoice_Amount = (taxable_val + gst_val).round(2);
 }
 else
 {

@@ -21,26 +21,17 @@ enable Target_Office;
 show Target_Customer;
 enable Target_Customer;
 
-// 2. Validate pre-filled selection without full-table .getAll()
+// 2. Silently filter pre-filled selection without full-table .getAll()
 pre_selected = input.Select_Devices;
 if(pre_selected != null && !pre_selected.isEmpty())
 {
     kept_ids = list();
-    blocked_count = 0;
     for each dev in Devices[ID in pre_selected]
     {
-        if(dev.Device_State == "Rentally Active" || dev.Device_State == "Active in Demo")
-        {
-            blocked_count = blocked_count + 1;
-        }
-        else
+        if(dev.Device_State != "Rentally Active" && dev.Device_State != "Active in Demo")
         {
             kept_ids.add(dev.ID);
         }
     }
     input.Select_Devices = kept_ids;
-    if(blocked_count > 0)
-    {
-        alert "Active Deployment Exclusion:\n\n" + blocked_count + " selected device(s) are currently Rentally Active or Active in Demo. Please use Close Deployments or Swap Devices instead.";
-    }
 }

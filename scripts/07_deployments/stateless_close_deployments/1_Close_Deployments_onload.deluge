@@ -15,28 +15,19 @@
 
 hide Return_Report;
 
-// 1. Validate URL pre-filled IDs without full-table .getAll()
+// 1. Silently filter URL pre-filled IDs to non-Closed records (zero popup alert)
 pre_selected = input.Deployments;
 if(pre_selected != null && !pre_selected.isEmpty())
 {
     kept_ids = list();
-    closed_skipped = 0;
     for each dep in Deployments[ID in pre_selected]
     {
         if(dep.Deployment_State != "Closed")
         {
             kept_ids.add(dep.ID);
         }
-        else
-        {
-            closed_skipped = closed_skipped + 1;
-        }
     }
     input.Deployments = kept_ids;
-    if(closed_skipped > 0)
-    {
-        alert "Excluded " + closed_skipped + " already-Closed deployment(s) from the close selection.";
-    }
 }
 
 // 2. Default End_Date to today if empty

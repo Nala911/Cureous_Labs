@@ -4,14 +4,14 @@
 // Trigger Hook : Created or Edited -> Field Actions -> Billing_Mode -> On User Input
 // File Path    : scripts/07_deployments/form_deployments/2_4_Deployments_onuserinput_billing_mode.deluge
 // Fields Used  : [Billing_Mode, Deployment_State, Deployment_Start_Date,
-//                 Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount, Billing_Day,
+//                 Rental_Item, Rental_Rate, Discount, GST_Amount, Invoice_Amount, Billing_Day,
 //                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
 //                 Last_Billed_Period]
 // Cross-Forms  : [Rental_Items, Devices, Customers]
 // Purpose      : Auto-resolves hidden Rental_Item from Billing_Mode + Device
-//                Product_Model, auto-populates Fixed Monthly rate from
-//                Rental_Item.Rate when applicable, and computes Next_Billing_From
-//                & Next_Billing_To.
+//                Product_Model, auto-populates Rental_Rate from Rental_Item.Rate
+//                for both Fixed Monthly & Pay Per Use, toggles Discount/GST/Invoice
+//                fields, and computes Next_Billing_From & Next_Billing_To.
 // Optimization : Delegates Rental_Item matching to resolve_rental_item.
 // ==============================================================================
 
@@ -55,7 +55,7 @@ if(!has_billed && input.Deployment_State == "Rental" && input.Billing_Mode != nu
         if(ri_res.containKey("id"))
         {
             input.Rental_Item = ri_res.get("id");
-            if(input.Billing_Mode == "Fixed Monthly" && input.Rental_Rate == null && ri_res.get("rate") != null && ri_res.get("rate") > 0)
+            if((input.ID == null || input.Rental_Rate == null) && ri_res.get("rate") != null && ri_res.get("rate") > 0)
             {
                 input.Rental_Rate = ri_res.get("rate");
             }
@@ -75,22 +75,60 @@ if(input.Billing_Mode == "Fixed Monthly")
 {
     show Rental_Rate;
     enable Rental_Rate;
+    show Discount;
+    enable Discount;
+    if(input.Discount == null)
+    {
+        input.Discount = 0.00;
+    }
     show GST_Amount;
     show Invoice_Amount;
     
     if(input.Rental_Rate != null)
     {
-        gst_val = (input.Rental_Rate * 0.05).round(2);
+        disc_val = 0.0;
+        if(input.Discount != null)
+        {
+            disc_val = input.Discount;
+        }
+        taxable_val = input.Rental_Rate - disc_val;
+        if(taxable_val < 0)
+        {
+            taxable_val = 0.0;
+        }
+        gst_val = (taxable_val * 0.05).round(2);
         input.GST_Amount = gst_val;
-        input.Invoice_Amount = input.Rental_Rate + gst_val;
+        input.Invoice_Amount = (taxable_val + gst_val).round(2);
     }
+    else
+    {
+        input.GST_Amount = null;
+        input.Invoice_Amount = null;
+    }
+}
+else if(input.Billing_Mode == "Pay Per Use")
+{
+    show Rental_Rate;
+    enable Rental_Rate;
+    show Discount;
+    enable Discount;
+    if(input.Discount == null)
+    {
+        input.Discount = 0.00;
+    }
+    hide GST_Amount;
+    hide Invoice_Amount;
+    input.GST_Amount = null;
+    input.Invoice_Amount = null;
 }
 else
 {
     hide Rental_Rate;
+    hide Discount;
     hide GST_Amount;
     hide Invoice_Amount;
     input.Rental_Rate = null;
+    input.Discount = null;
     input.GST_Amount = null;
     input.Invoice_Amount = null;
 }

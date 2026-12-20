@@ -6,9 +6,9 @@
 // Fields Used  : [Serial_Numbers, Device_Rows, Validation]
 // Cross-Forms  : [Devices, Lots, Product_Models, Offices]
 // Purpose      : Parses pasted serial numbers (newlines, spaces, commas, tabs),
-//                auto-populates the editable Device_Rows tabular block with
-//                derived Product_Model, default latest Lot, and Stage 0, and
-//                updates Validation with live error/duplicate alerts.
+//                auto-populates aligned Device_Rows tabular text with derived
+//                Product_Model, default latest Lot, and Stage 0, and shows
+//                Validation only when errors or paste notices exist.
 // Optimization : Delegates to generate_bulk_device_rows (single batch DB check).
 // ==============================================================================
 
@@ -20,5 +20,15 @@ if(gen_res.get("_error") != null && gen_res.get("_error") != "")
 else
 {
     input.Device_Rows = gen_res.get("device_rows_text").toString();
-    input.Validation = gen_res.get("reference_text").toString();
+    if(gen_res.get("show_validation") == "true")
+    {
+        input.Validation = gen_res.get("reference_text").toString();
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        input.Validation = "";
+        hide Validation;
+    }
 }

@@ -5,7 +5,7 @@
 // File Path    : scripts/07_deployments/form_deployments/3_Deployments_onvalidate.deluge
 // Fields Used  : [Customer, Control_Unit, Overlay, Deployment_Start_Date,
 //                 Deployment_End_Date, Deployment_State, Deployment_Summary,
-//                 Billing_Mode, Rental_Item, Rental_Rate, GST_Amount, Invoice_Amount,
+//                 Billing_Mode, Rental_Item, Rental_Rate, Discount, GST_Amount, Invoice_Amount,
 //                 Billing_Day, Next_Billing_From, Next_Billing_To,
 //                 Next_Billing_Period, Last_Billed_Period]
 // Cross-Forms  : [Deployments, Devices, Customers, Rental_Items]
@@ -106,7 +106,7 @@ if(input.Deployment_State == "Rental")
             if(ri_res.containKey("id"))
             {
                 input.Rental_Item = ri_res.get("id");
-                if(input.Billing_Mode == "Fixed Monthly" && input.Rental_Rate == null && ri_res.get("rate") != null && ri_res.get("rate") > 0)
+                if(input.Rental_Rate == null && ri_res.get("rate") != null && ri_res.get("rate") > 0)
                 {
                     input.Rental_Rate = ri_res.get("rate");
                 }
@@ -118,6 +118,16 @@ if(input.Deployment_State == "Rental")
         }
     }
     
+    if(input.Discount == null)
+    {
+        input.Discount = 0.00;
+    }
+    if(input.Discount < 0)
+    {
+        alert "Discount cannot be negative.";
+        cancel submit;
+    }
+    
     if(input.Billing_Mode == "Fixed Monthly")
     {
         if(input.Rental_Rate == null || input.Rental_Rate <= 0)
@@ -125,13 +135,28 @@ if(input.Deployment_State == "Rental")
             alert "Rental Rate must be greater than 0 for Fixed Monthly rentals.";
             cancel submit;
         }
-        gst_val = (input.Rental_Rate * 0.05).round(2);
+        if(input.Discount > input.Rental_Rate)
+        {
+            alert "Discount cannot exceed Rental Rate.";
+            cancel submit;
+        }
+        taxable_val = (input.Rental_Rate - input.Discount).round(2);
+        gst_val = (taxable_val * 0.05).round(2);
         input.GST_Amount = gst_val;
-        input.Invoice_Amount = input.Rental_Rate + gst_val;
+        input.Invoice_Amount = (taxable_val + gst_val).round(2);
     }
     else
     {
-        input.Rental_Rate = null;
+        if(input.Rental_Rate != null && input.Rental_Rate < 0)
+        {
+            alert "Rental Rate cannot be negative.";
+            cancel submit;
+        }
+        if(input.Rental_Rate != null && input.Discount > input.Rental_Rate)
+        {
+            alert "Discount cannot exceed Rental Rate.";
+            cancel submit;
+        }
         input.GST_Amount = null;
         input.Invoice_Amount = null;
     }
@@ -193,6 +218,7 @@ else if(input.Deployment_State == "Demo")
     input.Billing_Mode = null;
     input.Rental_Item = null;
     input.Rental_Rate = null;
+    input.Discount = null;
     input.GST_Amount = null;
     input.Invoice_Amount = null;
     input.Billing_Day = null;
@@ -207,6 +233,7 @@ else if(input.Deployment_State == "Idle")
         input.Billing_Mode = null;
         input.Rental_Item = null;
         input.Rental_Rate = null;
+        input.Discount = null;
         input.GST_Amount = null;
         input.Invoice_Amount = null;
         input.Billing_Day = null;

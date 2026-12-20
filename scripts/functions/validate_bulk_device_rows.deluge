@@ -8,8 +8,9 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
     // File Path    : scripts/functions/validate_bulk_device_rows.deluge
     // Fields Used  : [Serial_Number, Product_Model_Name, Serial_Prefix, Lot_ID, Office_Name]
     // Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
-    // Purpose      : Single source of truth for validating Device_Rows tabular text
-    //                and formatting a clean, readable Reference_Guide. Checks column
+    // Purpose      : Single source of truth for validating Device_Rows tabular text,
+    //                aligning columns via format_aligned_grid, and formatting an
+    //                issue-only Validation dashboard (hidden at 0 errors). Checks column
     //                count, inline serial syntax & dynamic Serial_Prefix matching,
     //                duplicate rows, existing Devices records, Product_Models, Lots,
     //                Offices, Device_Stage validity, and CU/OV Stage 1-2 compatibility.
@@ -20,15 +21,16 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
     result = map();
     result.put("is_valid", "false");
     result.put("has_data_rows", "false");
+    result.put("show_validation", "false");
     result.put("error_alert", "");
     result.put("reference_text", "");
+    result.put("device_rows_text", "Serial_Number | Product_Model | Lot | Device_Stage | Current_Office");
     result.put("resolved_csv", "");
     try
     {
         // 1. Pre-load master validation maps & prefix index (3 queries total)
         model_map = map();
         prefix_map = map();
-        model_chips_html = "";
         valid_models_csv = "";
         for each pm in Product_Models[ID != null] sort by Product_Model_Name asc
         {
@@ -45,81 +47,50 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                     }
                 }
             }
-            model_chips_html = model_chips_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#1e293b;'>" + pm.Product_Model_Name + "</span>";
             if(valid_models_csv != "")
             {
                 valid_models_csv = valid_models_csv + ", ";
             }
             valid_models_csv = valid_models_csv + pm.Product_Model_Name;
         }
-        if(model_chips_html == "")
-        {
-            model_chips_html = "<span style='color:#64748b;font-size:11.5px;'>None found</span>";
-        }
         
-        default_lot = "";
         lot_map = map();
-        lot_chips_html = "";
         valid_lots_csv = "";
         for each l_rec in Lots[ID != null] sort by Added_Time desc
         {
-            if(default_lot == "")
-            {
-                default_lot = l_rec.Lot_ID;
-            }
             lot_map.put(l_rec.Lot_ID.trim().toUpperCase(), l_rec.ID);
-            if(l_rec.Lot_ID == default_lot)
-            {
-                lot_chips_html = lot_chips_html + "<span style='display:inline-block;background:#ecfdf5;border:1px solid #86efac;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#166534;font-weight:600;'>" + l_rec.Lot_ID + " (Default)</span>";
-            }
-            else
-            {
-                lot_chips_html = lot_chips_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#1e293b;'>" + l_rec.Lot_ID + "</span>";
-            }
             if(valid_lots_csv != "")
             {
                 valid_lots_csv = valid_lots_csv + ", ";
             }
             valid_lots_csv = valid_lots_csv + l_rec.Lot_ID;
         }
-        if(lot_chips_html == "")
-        {
-            lot_chips_html = "<span style='color:#b91c1c;font-size:11.5px;'>None found - create a Lot first</span>";
-        }
         
         office_map = map();
-        office_chips_html = "";
         valid_offices_csv = "";
         for each off_rec in Offices[ID != null] sort by Office_Name asc
         {
             office_map.put(off_rec.Office_Name.trim().toUpperCase(), off_rec.ID);
-            if(off_rec.Office_Name == "Bangalore Office")
-            {
-                office_chips_html = office_chips_html + "<span style='display:inline-block;background:#ecfdf5;border:1px solid #86efac;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#166534;font-weight:600;'>" + off_rec.Office_Name + " (Default)</span>";
-            }
-            else
-            {
-                office_chips_html = office_chips_html + "<span style='display:inline-block;background:#ffffff;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;margin:2px 4px 2px 0;font-size:11px;color:#1e293b;'>" + off_rec.Office_Name + "</span>";
-            }
             if(valid_offices_csv != "")
             {
                 valid_offices_csv = valid_offices_csv + ", ";
             }
             valid_offices_csv = valid_offices_csv + off_rec.Office_Name;
         }
-        if(office_chips_html == "")
-        {
-            office_chips_html = "<span style='color:#64748b;font-size:11.5px;'>None found</span>";
-        }
         
         stage_map = map();
         all_stages = thisapp.get_device_stages("All");
+        shared_stages_csv = "0 - Mfg Not Yet Started, 3 - Yet to Assemble, 4 - Assembly in Progress, 5 - Assembly Completed & Not Tested, 6 - Ready Condition, Retesting Needed, Repair Needed, Disinfection Needed";
+        cu_stages_csv = "1 - CU Enclosure Mfg in Progress, 2 - CU Subsystems Assembled, " + shared_stages_csv;
+        ov_stages_csv = "1 - OV in Screen Printing / Welding, 2 - OV in Stitching, " + shared_stages_csv;
         for each stg_opt in all_stages
         {
             stage_map.put(stg_opt.trim().toUpperCase(), stg_opt);
         }
         
         // 2. Parse and validate every data line in Device_Rows (zero function calls in loop)
+        grid_lines = list();
+        grid_lines.add("Serial_Number | Product_Model | Lot | Device_Stage | Current_Office");
         row_errors = list();
         seen_sns = list();
         candidate_sns = list();
@@ -146,6 +117,7 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                         if(cols.size() != 5 && cols.size() != 6)
                         {
                             row_errors.add("Row " + row_num + ": Expected 5 columns separated by '|' (Serial_Number | Product_Model | Lot | Device_Stage | Current_Office), found " + (cols.size() - 1) + ".");
+                            grid_lines.add(line_trim);
                         }
                         else
                         {
@@ -158,6 +130,7 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                             {
                                 office_cell = cols.get(4).toString().trim();
                             }
+                            grid_lines.add(sn_cell + " | " + model_cell + " | " + lot_cell + " | " + stage_cell + " | " + office_cell);
                             
                             row_ok = true;
                             sn_label = sn_cell;
@@ -280,7 +253,16 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                                 s_key = stage_cell.toUpperCase();
                                 if(stage_map.get(s_key) == null)
                                 {
-                                    row_errors.add("Row " + row_num + " (" + sn_label + "): Device Stage '" + stage_cell + "' is invalid. Check Valid Device Stages below.");
+                                    valid_stgs = shared_stages_csv;
+                                    if(d_type == "Control Unit")
+                                    {
+                                        valid_stgs = cu_stages_csv;
+                                    }
+                                    else if(d_type == "Overlay")
+                                    {
+                                        valid_stgs = ov_stages_csv;
+                                    }
+                                    row_errors.add("Row " + row_num + " (" + sn_label + "): Device Stage '" + stage_cell + "' is invalid. Valid: " + valid_stgs + ".");
                                     row_ok = false;
                                 }
                                 else
@@ -288,12 +270,12 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                                     canonical_stage = stage_map.get(s_key).toString();
                                     if(d_type == "Control Unit" && (canonical_stage == "1 - OV in Screen Printing / Welding" || canonical_stage == "2 - OV in Stitching"))
                                     {
-                                        row_errors.add("Row " + row_num + " (" + sn_label + "): Cannot assign Overlay stage '" + canonical_stage + "' to a Control Unit.");
+                                        row_errors.add("Row " + row_num + " (" + sn_label + "): Cannot assign Overlay stage '" + canonical_stage + "' to a Control Unit. Use a CU or shared stage (e.g., 1 - CU Enclosure Mfg in Progress, 2 - CU Subsystems Assembled).");
                                         row_ok = false;
                                     }
                                     else if(d_type == "Overlay" && (canonical_stage == "1 - CU Enclosure Mfg in Progress" || canonical_stage == "2 - CU Subsystems Assembled"))
                                     {
-                                        row_errors.add("Row " + row_num + " (" + sn_label + "): Cannot assign Control Unit stage '" + canonical_stage + "' to an Overlay.");
+                                        row_errors.add("Row " + row_num + " (" + sn_label + "): Cannot assign Control Unit stage '" + canonical_stage + "' to an Overlay. Use an OV or shared stage (e.g., 1 - OV in Screen Printing / Welding, 2 - OV in Stitching).");
                                         row_ok = false;
                                     }
                                 }
@@ -359,27 +341,20 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             row_errors.add("Batch Limit Exceeded: " + row_num + " rows entered (max 100 per submit).");
         }
         
-        // 4. Build readable HTML Status & Reference Guide
-        ready_count = resolved_lines.size() - db_dup_count;
-        if(ready_count < 0)
-        {
-            ready_count = 0;
-        }
+        // 4. Format aligned grid & build issue-only Validation HTML (hidden when 0 errors)
+        aligned_grid = thisapp.format_aligned_grid(grid_lines);
+        result.put("device_rows_text", aligned_grid);
         
-        ref = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;color:#1e293b;line-height:1.45;'>";
+        has_paste_note = (paste_note != null && paste_note.trim() != "");
+        
         if(row_num == 0)
         {
-            ref = ref + "<div style='background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>";
-            ref = ref + "<div style='font-weight:700;font-size:13px;'>WAITING FOR SERIAL NUMBERS</div>";
-            ref = ref + "<div style='font-size:12px;margin-top:2px;'>Paste serial numbers in <b>Serial Numbers</b> to begin.</div></div>";
             result.put("error_alert", "No Devices Entered:\n\nPlease paste Serial Numbers or add data rows in Device Rows before submitting.");
+            result.put("show_validation", "false");
+            result.put("reference_text", "");
         }
         else if(row_errors.size() == 0)
         {
-            ref = ref + "<div style='background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>";
-            ref = ref + "<div style='font-weight:700;font-size:13px;'>ALL " + row_num + " ROW(S) READY TO CREATE</div>";
-            ref = ref + "<div style='font-size:12px;margin-top:2px;'>Valid &amp; New Rows: <b>" + ready_count + "</b> &nbsp;|&nbsp; Issues: <b>0</b> &nbsp;|&nbsp; Click Submit to register all devices.</div></div>";
-            
             resolved_csv = "";
             for each r_line in resolved_lines
             {
@@ -391,20 +366,34 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             }
             result.put("resolved_csv", resolved_csv);
             result.put("is_valid", "true");
+            if(has_paste_note)
+            {
+                result.put("show_validation", "true");
+                result.put("reference_text", "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;'><b>Notice:</b> " + paste_note.trim() + "</div>");
+            }
+            else
+            {
+                result.put("show_validation", "false");
+                result.put("reference_text", "");
+            }
         }
         else
         {
-            ref = ref + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;margin-bottom:10px;'>";
-            ref = ref + "<div style='font-weight:700;font-size:13px;'>FIX " + row_errors.size() + " ISSUE(S) BEFORE SUBMITTING</div>";
-            ref = ref + "<div style='font-size:12px;margin-top:2px;'>Total Rows: <b>" + row_num + "</b> &nbsp;|&nbsp; Ready: <b>" + ready_count + "</b> &nbsp;|&nbsp; Issues to Fix: <b>" + row_errors.size() + "</b></div></div>";
-            
-            ref = ref + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 12px;margin-bottom:10px;'>";
-            ref = ref + "<div style='font-weight:700;font-size:12px;margin-bottom:4px;'>How to Fix Issues in Device Rows:</div><ol style='margin:0;padding-left:18px;'>";
+            result.put("show_validation", "true");
+            ref = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;line-height:1.45;'>";
+            ref = ref + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;margin-bottom:8px;'>";
+            ref = ref + "<div style='font-weight:700;font-size:12.5px;margin-bottom:5px;'>Fix " + row_errors.size() + " Issue(s):</div><ol style='margin:0;padding-left:18px;'>";
             for each err_item in row_errors
             {
-                ref = ref + "<li style='margin-bottom:2px;'>" + err_item + "</li>";
+                ref = ref + "<li style='margin-bottom:3px;'>" + err_item + "</li>";
             }
             ref = ref + "</ol></div>";
+            if(has_paste_note)
+            {
+                ref = ref + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:7px 10px;font-size:12px;'><b>Notice:</b> " + paste_note.trim() + "</div>";
+            }
+            ref = ref + "</div>";
+            result.put("reference_text", ref);
             
             alert_text = "Validation Failed (" + row_errors.size() + " issue(s)) - No devices were created:\n";
             shown = 0;
@@ -418,32 +407,10 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             }
             if(row_errors.size() > 8)
             {
-                alert_text = alert_text + "\n- ... and " + (row_errors.size() - 8) + " more issue(s). See Reference Guide.";
+                alert_text = alert_text + "\n- ... and " + (row_errors.size() - 8) + " more issue(s).";
             }
             result.put("error_alert", alert_text);
         }
-        
-        if(paste_note != null && paste_note != "")
-        {
-            ref = ref + "<div style='background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:6px;padding:7px 10px;margin-bottom:10px;font-size:12px;'><b>Notice:</b> " + paste_note + "</div>";
-        }
-        
-        if(row_errors.size() > 0)
-        {
-            ref = ref + "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;'>";
-            ref = ref + "<div style='font-weight:700;font-size:12px;color:#334155;margin-bottom:6px;'>VALID VALUES (Copy exact spelling to fix errors)</div>";
-            ref = ref + "<div style='margin-bottom:6px;'><b>Lots:</b><div style='margin-top:2px;'>" + lot_chips_html + "</div></div>";
-            ref = ref + "<div style='margin-bottom:6px;'><b>Product Models:</b><div style='margin-top:2px;'>" + model_chips_html + "</div></div>";
-            ref = ref + "<div style='margin-bottom:6px;'><b>Offices</b> <span style='font-size:11px;color:#64748b;'>(leave blank for unassigned)</span>:<div style='margin-top:2px;'>" + office_chips_html + "</div></div>";
-            ref = ref + "<div style='font-size:11.5px;color:#334155;'><b>Device Stages:</b><ul style='margin:4px 0 0 0;padding-left:18px;'>";
-            ref = ref + "<li><b>Shared (CU &amp; OV):</b> <code>0 - Mfg Not Yet Started</code>, <code>3 - Yet to Assemble</code>, <code>4 - Assembly in Progress</code>, <code>5 - Assembly Completed &amp; Not Tested</code>, <code>6 - Ready Condition</code>, <code>Retesting Needed</code>, <code>Repair Needed</code>, <code>Disinfection Needed</code></li>";
-            ref = ref + "<li><b>Control Unit Only:</b> <code>1 - CU Enclosure Mfg in Progress</code>, <code>2 - CU Subsystems Assembled</code></li>";
-            ref = ref + "<li><b>Overlay Only:</b> <code>1 - OV in Screen Printing / Welding</code>, <code>2 - OV in Stitching</code></li>";
-            ref = ref + "</ul></div></div>";
-        }
-        ref = ref + "</div>";
-        
-        result.put("reference_text", ref);
     }
     catch (e)
     {

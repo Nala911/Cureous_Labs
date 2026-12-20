@@ -3,12 +3,12 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Action -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge
-// Fields Used  : [Deployments, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
+// Fields Used  : [Deployments, Billing_Mode_Filter, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
 // Purpose      : Copies selected Deployments safely into a typed list, reveals
-//                and renders Invoice_Preview only when Dry Run or Create Draft
-//                Invoice is active (hiding it under Mark as Billed), and updates
-//                Validation without re-assigning Billing_Action unnecessarily.
+//                and renders Invoice_Preview only when Fixed Monthly + Dry Run
+//                or Create Draft Invoice is active, and shows Validation only
+//                when errors exist.
 // Optimization : Delegates validation & preview build to validate_mark_billed_usages.
 // ==============================================================================
 
@@ -24,6 +24,12 @@ if(input.Deployments != null)
     }
 }
 
+eff_mode = "";
+if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
+{
+    eff_mode = input.Billing_Mode_Filter;
+}
+
 eff_act = "Mark as Billed";
 if(input.Billing_Action == null || input.Billing_Action == "")
 {
@@ -34,10 +40,9 @@ else
     eff_act = input.Billing_Action;
 }
 
-val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, input.Invoice_Date, eff_act);
-input.Validation = val_res.get("validation_html");
+val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, eff_mode, input.Invoice_Date, eff_act);
 
-if(eff_act == "Dry Run" || eff_act == "Create Draft Invoice")
+if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0 && (eff_act == "Dry Run" || eff_act == "Create Draft Invoice"))
 {
     show Invoice_Preview;
     disable Invoice_Preview;
@@ -47,4 +52,16 @@ else
 {
     input.Invoice_Preview = "";
     hide Invoice_Preview;
+}
+
+if(val_res.get("show_validation") == "true")
+{
+    input.Validation = val_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else
+{
+    input.Validation = "";
+    hide Validation;
 }
