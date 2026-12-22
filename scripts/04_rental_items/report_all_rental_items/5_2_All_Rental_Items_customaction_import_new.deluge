@@ -1,16 +1,16 @@
-void import_new_rental_items()
+void import_new_rental_items(Rental_Items selected_items)
 {
     // ==============================================================================
     // Module Name  : Rental Items (Report Link Name: All_Rental_Items)
     // Script Type  : Report Custom Action Function (Namespace: rental_items_actions)
-    // Trigger Hook : Report Actions -> Report Header -> Sync New from Books
+    // Trigger Hook : Report Actions -> For Multiple Records (Collection) -> Sync New from Books
     // File Path    : scripts/04_rental_items/report_all_rental_items/5_2_All_Rental_Items_customaction_import_new.deluge
     // Fields Used  : [Item_Name, Rental_Item_ID, Billing_Mode, Rate, HSN_SAC, Product_Model, Description]
     // Cross-Forms  : [Rental_Items, Product_Models, App_Settings] (Zoho Books API)
-    // Purpose      : One-click header import that pulls all active Zoho Books items
-    //                starting with "Rental" not yet onboarded (checked by Rental_Item_ID
-    //                and Item_Name), derives Billing_Mode and Product_Model, and inserts
-    //                missing Rental_Items records without needing a separate bulk form.
+    // Purpose      : Multi-record report action (ignores selected_items) that pulls all
+    //                active Zoho Books items starting with "Rental" not yet onboarded
+    //                (checked by Rental_Item_ID and Item_Name), derives Billing_Mode and
+    //                Product_Model, and inserts missing Rental_Items records directly.
     // Optimization : Cached org_id, 1 existing Rental_Items scan, 1 Product_Models scan.
     // ==============================================================================
     inserted_count = 0;

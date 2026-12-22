@@ -69,7 +69,7 @@
 | Action Button Label | Report & Placement | Condition | Launcher Function & Namespace | Target Stateless Form | Script Folder |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Sync from Zoho Books** | `All_Rental_Items` -> Multiple Records | Always | `sync_rental_items_from_books(Rental_Items selected_items)` *(Namespace: `rental_items_actions`)* | *None (In-place API sync)* | `scripts/04_rental_items/report_all_rental_items/` |
-| **Sync New from Books** | `All_Rental_Items` -> Report Header | Always | `import_new_rental_items()` *(Namespace: `rental_items_actions`)* | *None (In-place API import)* | `scripts/04_rental_items/report_all_rental_items/` |
+| **Sync New from Books** | `All_Rental_Items` -> Multiple Records | Always | `import_new_rental_items(Rental_Items selected_items)` *(Namespace: `rental_items_actions`)* | *None (In-place API import)* | `scripts/04_rental_items/report_all_rental_items/` |
 
 - **Action Function 1 (`Sync from Zoho Books`)**: `scripts/04_rental_items/report_all_rental_items/5_1_All_Rental_Items_customaction_sync_books.deluge` — Refreshes `Item_Name`, `Rate`, `HSN_SAC`, `Description`, and missing `Product_Model` directly from Zoho Books by `Rental_Item_ID`.
-- **Action Function 2 (`Sync New from Books`)**: `scripts/04_rental_items/report_all_rental_items/5_2_All_Rental_Items_customaction_import_new.deluge` — One-click header import pulling all missing active Books `"Rental..."` items directly into `Rental_Items` without an extra form.
+- **Action Function 2 (`Sync New from Books`)**: `scripts/04_rental_items/report_all_rental_items/5_2_All_Rental_Items_customaction_import_new.deluge` — Multi-record report action (ignores selected rows) pulling all missing active Books `"Rental..."` items directly into `Rental_Items` without an extra form.
