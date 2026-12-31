@@ -90,6 +90,10 @@ void import_new_rental_items(Rental_Items selected_items)
                                         {
                                             b_mode = "Fixed Monthly";
                                         }
+                                        else
+                                        {
+                                            info "Import Rental Items: Skipped Books item '" + clean_name + "' (ID " + itm_id_str + ") because name lacks 'Daily' or 'Monthly'.";
+                                        }
                                         
                                         if(b_mode != "")
                                         {

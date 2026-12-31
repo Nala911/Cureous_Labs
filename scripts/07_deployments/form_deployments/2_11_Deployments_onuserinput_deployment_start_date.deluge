@@ -1,0 +1,32 @@
+// ==============================================================================
+// Module Name  : Deployments (Form Link Name: Deployments)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created or Edited -> Field Actions -> Deployment_Start_Date -> On User Input
+// File Path    : scripts/07_deployments/form_deployments/2_11_Deployments_onuserinput_deployment_start_date.deluge
+// Fields Used  : [Deployment_Start_Date, Deployment_State, Billing_Mode,
+//                 Billing_Day, Next_Billing_From, Next_Billing_To,
+//                 Next_Billing_Period, Last_Billed_Period]
+// Cross-Forms  : None
+// Purpose      : Prior to first billing, keeps Fixed Monthly Next_Billing_From
+//                and Next_Billing_To synchronized whenever the user changes
+//                Deployment_Start_Date (including backdated starts).
+// Optimization : Pure in-memory date math. Zero database queries. Runs in <1ms.
+// ==============================================================================
+
+has_billed = (input.Last_Billed_Period != null && input.Last_Billed_Period != "");
+if(!has_billed && input.Deployment_State == "Rental" && input.Billing_Mode == "Fixed Monthly" && input.Deployment_Start_Date != null)
+{
+    input.Next_Billing_From = input.Deployment_Start_Date;
+    anchor_day = input.Next_Billing_From.getDay();
+    cycle = thisapp.compute_billing_period(input.Next_Billing_From, "Fixed Monthly", anchor_day);
+    if(cycle.containKey("_error"))
+    {
+        alert cycle.get("_error");
+    }
+    else if(cycle.containKey("label"))
+    {
+        input.Billing_Day = anchor_day;
+        input.Next_Billing_To = cycle.get("to");
+        input.Next_Billing_Period = cycle.get("label");
+    }
+}

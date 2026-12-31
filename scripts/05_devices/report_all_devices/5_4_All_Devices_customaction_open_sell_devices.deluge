@@ -1,0 +1,66 @@
+void open_sell_devices(Devices selected_devices)
+{
+    // ==============================================================================
+    // Module Name  : Devices (Report Link Name: All_Devices)
+    // Script Type  : Report Custom Action Function (Namespace: devices_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Sell Devices
+    // File Path    : scripts/05_devices/report_all_devices/5_4_All_Devices_customaction_open_sell_devices.deluge
+    // Fields Used  : [ID, Device_Type, Device_Stage, Device_State, Current_Customer]
+    // Cross-Forms  : [Sell_Devices]
+    // Purpose      : Collects ready Stock/Idle Control Units and Overlays (excluding
+    //                Rentally Active, Active in Demo, Sold, and non-ready assets),
+    //                auto-detects single Idle Customer, and launches Sell_Devices
+    //                in full same-window canvas with Return_Report=All_Devices.
+    // Optimization : Reads directly from selected_devices collection. Zero queries.
+    // ==============================================================================
+    sel_count = 0;
+    try
+    {
+        cu_ids = list();
+        ov_ids = list();
+        idle_custs = list();
+        
+        for each dev in selected_devices
+        {
+            sel_count = sel_count + 1;
+            if(dev.Device_Stage == "6 - Ready Condition" && (dev.Device_State == "Available in Stock" || dev.Device_State == "Idle with Customer"))
+            {
+                if(dev.Device_Type == "Control Unit")
+                {
+                    cu_ids.add(dev.ID);
+                }
+                else if(dev.Device_Type == "Overlay")
+                {
+                    ov_ids.add(dev.ID);
+                }
+                if(dev.Device_State == "Idle with Customer" && dev.Current_Customer != null)
+                {
+                    if(!idle_custs.contains(dev.Current_Customer))
+                    {
+                        idle_custs.add(dev.Current_Customer);
+                    }
+                }
+            }
+        }
+        
+        url_params = "Return_Report=All_Devices";
+        if(cu_ids.size() > 0)
+        {
+            url_params = url_params + "&Select_Control_Units=" + cu_ids;
+        }
+        if(ov_ids.size() > 0)
+        {
+            url_params = url_params + "&Select_Overlays=" + ov_ids;
+        }
+        if(idle_custs.size() == 1)
+        {
+            url_params = url_params + "&Customer=" + idle_custs.get(0);
+        }
+        openUrl("#Form:Sell_Devices?" + url_params, "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_sell_devices", "scripts/05_devices/report_all_devices/5_4_All_Devices_customaction_open_sell_devices.deluge", "All_Devices -> Sell Devices", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
+        info err_log;
+    }
+}

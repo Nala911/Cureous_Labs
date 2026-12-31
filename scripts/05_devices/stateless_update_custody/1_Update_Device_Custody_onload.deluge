@@ -3,17 +3,18 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/05_devices/stateless_update_custody/1_Update_Device_Custody_onload.deluge
-// Fields Used  : [Select_Devices, Target_Office, Target_Customer, Return_Report]
+// Fields Used  : [Select_Devices, Target_Office, Target_Customer, Device_Condition, Return_Report]
 // Cross-Forms  : [Devices]
-// Purpose      : Hides Return_Report helper, displays Target_Office and
-//                Target_Customer side-by-side, and validates URL pre-filled
-//                Select_Devices IDs (excluding active deployments) so native
-//                Lookup Filter handles full search without .getAll() limits.
+// Purpose      : Hides Return_Report helper and Device_Condition initially,
+//                displays Target_Office and Target_Customer side-by-side, and
+//                validates URL pre-filled Select_Devices IDs (excluding active
+//                deployments) so native Lookup Filter handles full search.
 // Optimization : Zero full-table query on load; queries Devices[ID in pre_selected]
 //                only when pre-filled via Report Custom Action.
 // ==============================================================================
 
 hide Return_Report;
+hide Device_Condition;
 
 // 1. Ensure Both Destination Lookups Are Visible & Enabled
 show Target_Office;
@@ -28,7 +29,7 @@ if(pre_selected != null && !pre_selected.isEmpty())
     kept_ids = list();
     for each dev in Devices[ID in pre_selected]
     {
-        if(dev.Device_State != "Rentally Active" && dev.Device_State != "Active in Demo")
+        if(dev.Device_State != "Rentally Active" && dev.Device_State != "Active in Demo" && dev.Device_State != "Sold")
         {
             kept_ids.add(dev.ID);
         }

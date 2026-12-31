@@ -19,25 +19,28 @@ hide Rental_Item;
 has_billed = (input.Last_Billed_Period != null && input.Last_Billed_Period != "");
 if(!has_billed && input.Deployment_State == "Rental" && input.Billing_Mode != null && input.Billing_Mode != "")
 {
-    pm_id = null;
+    cu_pm_id = null;
+    ov_pm_id = null;
     if(input.Control_Unit != null)
     {
         cu_id = input.Control_Unit;
         cu_rec = Devices[ID == cu_id];
         if(cu_rec != null)
         {
-            pm_id = cu_rec.Product_Model;
+            cu_pm_id = cu_rec.Product_Model;
         }
     }
-    if(pm_id == null && input.Overlay != null)
+    if(input.Overlay != null)
     {
         ov_id = input.Overlay;
         ov_rec = Devices[ID == ov_id];
         if(ov_rec != null)
         {
-            pm_id = ov_rec.Product_Model;
+            ov_pm_id = ov_rec.Product_Model;
         }
     }
+    pair_eff = thisapp.check_device_pairing(cu_pm_id, ov_pm_id);
+    pm_id = pair_eff.get("effective_pm_id");
     
     if(pm_id != null)
     {

@@ -1,0 +1,299 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On Validate)
+// Trigger Hook : Created or Edited -> Form Actions -> On Validate
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/3_Warranty_CAMC_onvalidate.deluge
+// Fields Used  : [Customer, Coverage_Type, Control_Unit, Overlay, Sale_Date,
+//                 Start_Date, Duration_Years, End_Date, CAMC_Annual_Rate,
+//                 GST_Percent, GST_Amount, Total_Amount, Coverage_Summary]
+// Cross-Forms  : [Devices, Deployments]
+// Purpose      : Validates customer, devices, model pairing compatibility,
+//                lifecycle state (Ready Stock/Idle for Standard Warranty vs Sold
+//                at same customer for Extended CAMC), date bounds, and GST math,
+//                and builds Coverage_Summary.
+// Optimization : Single batched Devices + open Deployments query (zero loops).
+// ==============================================================================
+
+if(input.Customer == null)
+{
+    alert "Mandatory Field Missing:\n\nPlease select a Customer.";
+    cancel submit;
+}
+
+if(input.Coverage_Type == null || input.Coverage_Type == "")
+{
+    input.Coverage_Type = "Standard Warranty";
+}
+
+if(input.Control_Unit == null && input.Overlay == null)
+{
+    alert "Hardware Missing:\n\nPlease select at least one device (Control Unit or Overlay).";
+    cancel submit;
+}
+
+if(input.Coverage_Type == "Standard Warranty" && input.Sale_Date == null)
+{
+    if(input.Start_Date != null)
+    {
+        input.Sale_Date = input.Start_Date;
+    }
+    else
+    {
+        alert "Mandatory Field Missing:\n\nPlease select the Sale Date.";
+        cancel submit;
+    }
+}
+
+if(input.Start_Date == null)
+{
+    if(input.Coverage_Type == "Standard Warranty" && input.Sale_Date != null)
+    {
+        input.Start_Date = input.Sale_Date;
+    }
+    else
+    {
+        alert "Mandatory Field Missing:\n\nPlease enter Coverage Start Date.";
+        cancel submit;
+    }
+}
+
+if(input.End_Date == null)
+{
+    yrs_def = 1.0;
+    if(input.Duration_Years != null && input.Duration_Years > 0)
+    {
+        yrs_def = input.Duration_Years;
+    }
+    tot_m = (yrs_def * 12).round(0).toLong();
+    if(tot_m > 0)
+    {
+        input.End_Date = input.Start_Date.addMonth(tot_m).subDay(1);
+    }
+}
+
+if(input.End_Date == null || input.End_Date < input.Start_Date)
+{
+    alert "Date Range Error:\n\nEnd Date must be on or after Start Date.";
+    cancel submit;
+}
+
+// Fetch selected devices & active deployments in 2 batched queries
+sel_dev_ids = list();
+if(input.Control_Unit != null)
+{
+    sel_dev_ids.add(input.Control_Unit);
+}
+if(input.Overlay != null && !sel_dev_ids.contains(input.Overlay))
+{
+    sel_dev_ids.add(input.Overlay);
+}
+
+dev_map = map();
+for each d_rec in Devices[ID in sel_dev_ids]
+{
+    dev_map.put(d_rec.ID, d_rec);
+}
+
+open_dep_map = map();
+for each op_dep in Deployments[Deployment_State != "Closed" && (Control_Unit in sel_dev_ids || Overlay in sel_dev_ids)]
+{
+    if(op_dep.Control_Unit != null)
+    {
+        open_dep_map.put(op_dep.Control_Unit, true);
+    }
+    if(op_dep.Overlay != null)
+    {
+        open_dep_map.put(op_dep.Overlay, true);
+    }
+}
+
+cu_sn = "";
+ov_sn = "";
+cu_pm = null;
+ov_pm = null;
+derived_sale_dt = null;
+
+if(input.Control_Unit != null)
+{
+    if(!dev_map.containKey(input.Control_Unit))
+    {
+        alert "Invalid Control Unit selected.";
+        cancel submit;
+    }
+    cu_rec = dev_map.get(input.Control_Unit);
+    cu_sn = cu_rec.Serial_Number;
+    cu_pm = cu_rec.Product_Model;
+    derived_sale_dt = cu_rec.Sale_Date;
+    
+    if(cu_rec.Device_Type != "Control Unit")
+    {
+        alert "Invalid Control Unit:\n\n'" + cu_sn + "' is an Overlay.";
+        cancel submit;
+    }
+    if(input.ID == null)
+    {
+        if(input.Coverage_Type == "Standard Warranty")
+        {
+            if(cu_rec.Device_Stage != "6 - Ready Condition")
+            {
+                alert "Not Ready:\n\nControl Unit '" + cu_sn + "' is at '" + cu_rec.Device_Stage + "' (requires '6 - Ready Condition').";
+                cancel submit;
+            }
+            if(cu_rec.Device_State != "Available in Stock" && cu_rec.Device_State != "Idle with Customer")
+            {
+                alert "Unavailable:\n\nControl Unit '" + cu_sn + "' is currently '" + cu_rec.Device_State + "'.";
+                cancel submit;
+            }
+            if(open_dep_map.containKey(cu_rec.ID))
+            {
+                alert "Active Deployment Conflict:\n\nControl Unit '" + cu_sn + "' is currently linked to an open Deployment.";
+                cancel submit;
+            }
+            if(cu_rec.Device_State == "Idle with Customer" && cu_rec.Current_Customer != null && cu_rec.Current_Customer != input.Customer)
+            {
+                alert "Custody Mismatch:\n\nControl Unit '" + cu_sn + "' is 'Idle with Customer' at a different customer site.";
+                cancel submit;
+            }
+        }
+        else
+        {
+            if(cu_rec.Device_State != "Sold")
+            {
+                alert "Extended CAMC Blocked:\n\nControl Unit '" + cu_sn + "' is '" + cu_rec.Device_State + "' (must be 'Sold').";
+                cancel submit;
+            }
+            if(cu_rec.Current_Customer != null && cu_rec.Current_Customer != input.Customer)
+            {
+                alert "Customer Mismatch:\n\nControl Unit '" + cu_sn + "' belongs to a different Customer.";
+                cancel submit;
+            }
+        }
+    }
+}
+
+if(input.Overlay != null)
+{
+    if(!dev_map.containKey(input.Overlay))
+    {
+        alert "Invalid Overlay selected.";
+        cancel submit;
+    }
+    ov_rec = dev_map.get(input.Overlay);
+    ov_sn = ov_rec.Serial_Number;
+    ov_pm = ov_rec.Product_Model;
+    if(derived_sale_dt == null)
+    {
+        derived_sale_dt = ov_rec.Sale_Date;
+    }
+    
+    if(ov_rec.Device_Type != "Overlay")
+    {
+        alert "Invalid Overlay:\n\n'" + ov_sn + "' is a Control Unit.";
+        cancel submit;
+    }
+    if(input.ID == null)
+    {
+        if(input.Coverage_Type == "Standard Warranty")
+        {
+            if(ov_rec.Device_Stage != "6 - Ready Condition")
+            {
+                alert "Not Ready:\n\nOverlay '" + ov_sn + "' is at '" + ov_rec.Device_Stage + "' (requires '6 - Ready Condition').";
+                cancel submit;
+            }
+            if(ov_rec.Device_State != "Available in Stock" && ov_rec.Device_State != "Idle with Customer")
+            {
+                alert "Unavailable:\n\nOverlay '" + ov_sn + "' is currently '" + ov_rec.Device_State + "'.";
+                cancel submit;
+            }
+            if(open_dep_map.containKey(ov_rec.ID))
+            {
+                alert "Active Deployment Conflict:\n\nOverlay '" + ov_sn + "' is currently linked to an open Deployment.";
+                cancel submit;
+            }
+            if(ov_rec.Device_State == "Idle with Customer" && ov_rec.Current_Customer != null && ov_rec.Current_Customer != input.Customer)
+            {
+                alert "Custody Mismatch:\n\nOverlay '" + ov_sn + "' is 'Idle with Customer' at a different customer site.";
+                cancel submit;
+            }
+        }
+        else
+        {
+            if(ov_rec.Device_State != "Sold")
+            {
+                alert "Extended CAMC Blocked:\n\nOverlay '" + ov_sn + "' is '" + ov_rec.Device_State + "' (must be 'Sold').";
+                cancel submit;
+            }
+            if(ov_rec.Current_Customer != null && ov_rec.Current_Customer != input.Customer)
+            {
+                alert "Customer Mismatch:\n\nOverlay '" + ov_sn + "' belongs to a different Customer.";
+                cancel submit;
+            }
+        }
+    }
+}
+
+if(cu_pm != null && ov_pm != null)
+{
+    pair_res = thisapp.check_device_pairing(cu_pm, ov_pm);
+    if(pair_res.get("compatible") != "true")
+    {
+        alert "Pairing Mismatch:\n\n" + pair_res.get("reason");
+        cancel submit;
+    }
+}
+
+if(input.Coverage_Type == "Standard Warranty")
+{
+    if(input.Duration_Years == null || input.Duration_Years <= 0)
+    {
+        input.Duration_Years = 1.0;
+    }
+    input.CAMC_Annual_Rate = 0.0;
+    input.GST_Percent = 0.0;
+    input.GST_Amount = 0.0;
+    input.Total_Amount = 0.0;
+}
+else
+{
+    if(input.Sale_Date == null)
+    {
+        if(derived_sale_dt != null)
+        {
+            input.Sale_Date = derived_sale_dt;
+        }
+        else
+        {
+            input.Sale_Date = input.Start_Date;
+        }
+    }
+    if(input.Duration_Years == null || input.Duration_Years <= 0)
+    {
+        alert "Duration Required:\n\nPlease enter Duration (Years) > 0 for Extended CAMC.";
+        cancel submit;
+    }
+    if(input.CAMC_Annual_Rate == null)
+    {
+        input.CAMC_Annual_Rate = 0.0;
+    }
+    if(input.CAMC_Annual_Rate < 0)
+    {
+        alert "Invalid Rate:\n\nCAMC Annual Rate cannot be negative.";
+        cancel submit;
+    }
+    if(input.GST_Percent == null)
+    {
+        input.GST_Percent = 18.0;
+    }
+    if(input.GST_Percent < 0 || input.GST_Percent > 100)
+    {
+        alert "Invalid GST %:\n\nGST Percent must be between 0 and 100.";
+        cancel submit;
+    }
+    sub_v = (input.CAMC_Annual_Rate * input.Duration_Years).round(2);
+    gst_v = (sub_v * input.GST_Percent / 100.0).round(2);
+    input.GST_Amount = gst_v;
+    input.Total_Amount = (sub_v + gst_v).round(2);
+}
+
+base_sum = thisapp.format_deployment_summary(input.Customer, cu_sn, ov_sn);
+input.Coverage_Summary = base_sum + " | " + input.Coverage_Type;

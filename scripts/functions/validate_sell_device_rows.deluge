@@ -1,0 +1,685 @@
+map validate_sell_device_rows(string sale_rows_text, int customer_id)
+{
+    // ==============================================================================
+    // Module Name  : Sell Devices (Live Validator & HTML Preview Formatter)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Sell_Devices -> Sale_Rows On User Input,
+    //                generate_sell_device_rows, and handle_sell_devices
+    // File Path    : scripts/functions/validate_sell_device_rows.deluge
+    // Fields Used  : [Serial_Number, Device_Type, Product_Model, Device_Stage,
+    //                 Device_State, Current_Customer, Standard_Warranty_Months,
+    //                 Annual_CAMC_Rate]
+    // Cross-Forms  : [Devices, Deployments, Product_Models, Warranty_CAMC, Sell_Devices]
+    // Purpose      : Parses and validates tabular Sale_Rows:
+    //                Control_Unit | Overlay | Sale_Date | Warranty_Months | Extra_CAMC_Years | Annual_CAMC_Rate | GST_% | Invoice_Ref | Notes
+    //                Normalizes spaces via format_aligned_grid and renders an
+    //                issue-only Rich Text HTML Validation dashboard (hidden at 0 errors).
+    // Optimization : Batched queries for Devices, Deployments & Product_Models.
+    // ==============================================================================
+    header_line = "Control_Unit | Overlay | Sale_Date | Warranty_Months | Extra_CAMC_Years | Annual_CAMC_Rate | GST_% | Invoice_Ref | Notes";
+    result = map();
+    result.put("rows_text", header_line);
+    result.put("preview_text", "");
+    result.put("show_validation", "false");
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("error_alert", "");
+    result.put("resolved_csv", "");
+    
+    try
+    {
+        if(sale_rows_text == null || sale_rows_text.trim() == "")
+        {
+            return result;
+        }
+        
+        // 1. Preload Product_Models warranty months & annual CAMC defaults
+        pm_name_map = map();
+        pm_warr_map = map();
+        pm_camc_map = map();
+        for each pm_rec in Product_Models[ID != null]
+        {
+            if(pm_rec.Product_Model_Name != null)
+            {
+                pm_name_map.put(pm_rec.ID, pm_rec.Product_Model_Name.trim());
+            }
+            w_m = 12;
+            if(pm_rec.Standard_Warranty_Months != null && pm_rec.Standard_Warranty_Months >= 0)
+            {
+                w_m = pm_rec.Standard_Warranty_Months.toLong();
+            }
+            pm_warr_map.put(pm_rec.ID, w_m);
+            c_r = 0.0;
+            if(pm_rec.Annual_CAMC_Rate != null && pm_rec.Annual_CAMC_Rate > 0)
+            {
+                c_r = pm_rec.Annual_CAMC_Rate.round(2);
+            }
+            pm_camc_map.put(pm_rec.ID, c_r);
+        }
+        
+        // 2. Date lookup maps
+        mon_num = map();
+        mon_num.put("JAN", 1);
+        mon_num.put("FEB", 2);
+        mon_num.put("MAR", 3);
+        mon_num.put("APR", 4);
+        mon_num.put("MAY", 5);
+        mon_num.put("JUN", 6);
+        mon_num.put("JUL", 7);
+        mon_num.put("AUG", 8);
+        mon_num.put("SEP", 9);
+        mon_num.put("OCT", 10);
+        mon_num.put("NOV", 11);
+        mon_num.put("DEC", 12);
+        
+        mon_title = map();
+        mon_title.put("JAN", "Jan");
+        mon_title.put("FEB", "Feb");
+        mon_title.put("MAR", "Mar");
+        mon_title.put("APR", "Apr");
+        mon_title.put("MAY", "May");
+        mon_title.put("JUN", "Jun");
+        mon_title.put("JUL", "Jul");
+        mon_title.put("AUG", "Aug");
+        mon_title.put("SEP", "Sep");
+        mon_title.put("OCT", "Oct");
+        mon_title.put("NOV", "Nov");
+        mon_title.put("DEC", "Dec");
+        
+        def_sale_str = zoho.currentdate.toString("dd-MMM-yyyy");
+        
+        // 3. First pass: Parse rows and collect serial numbers
+        norm_text = sale_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+        raw_lines = norm_text.toList("\n");
+        
+        parsed_rows = list();
+        syntax_line_map = map();
+        row_order_nums = list();
+        row_errors = list();
+        sn_lookup = list();
+        
+        row_num = 0;
+        for each raw_line in raw_lines
+        {
+            trimmed = raw_line.trim();
+            if(trimmed != "")
+            {
+                up_line = trimmed.toUpperCase();
+                if(!(up_line.startsWith("CONTROL_UNIT") && up_line.contains("|")))
+                {
+                    row_num = row_num + 1;
+                    row_order_nums.add(row_num);
+                    safe_line = trimmed + "|_END_";
+                    parts = safe_line.toList("|");
+                    col_cnt = parts.size() - 1;
+                    if(col_cnt < 2)
+                    {
+                        row_errors.add("Row " + row_num + ": Expected 'Control_Unit | Overlay | Sale_Date | Warranty_Months | Extra_CAMC_Years | Annual_CAMC_Rate | GST_% | Invoice_Ref | Notes'.");
+                        syntax_line_map.put(row_num, trimmed);
+                    }
+                    else
+                    {
+                        cu_sn = parts.get(0).toString().trim().toUpperCase();
+                        ov_sn = parts.get(1).toString().trim().toUpperCase();
+                        r_sale = def_sale_str;
+                        if(col_cnt >= 3 && parts.get(2).toString().trim() != "")
+                        {
+                            r_sale = parts.get(2).toString().trim();
+                        }
+                        r_warr = "";
+                        if(col_cnt >= 4)
+                        {
+                            r_warr = parts.get(3).toString().trim();
+                        }
+                        r_ext = "0";
+                        if(col_cnt >= 5 && parts.get(4).toString().trim() != "")
+                        {
+                            r_ext = parts.get(4).toString().trim();
+                        }
+                        r_rate = "";
+                        if(col_cnt >= 6)
+                        {
+                            r_rate = parts.get(5).toString().trim();
+                        }
+                        r_gst = "18";
+                        if(col_cnt >= 7 && parts.get(6).toString().trim() != "")
+                        {
+                            r_gst = parts.get(6).toString().trim();
+                        }
+                        r_inv = "";
+                        if(col_cnt >= 8)
+                        {
+                            r_inv = parts.get(7).toString().trim();
+                        }
+                        r_notes = "";
+                        if(col_cnt >= 9)
+                        {
+                            r_notes = parts.get(8).toString().trim();
+                        }
+                        
+                        if(cu_sn != "" && !sn_lookup.contains(cu_sn))
+                        {
+                            sn_lookup.add(cu_sn);
+                        }
+                        if(ov_sn != "" && !sn_lookup.contains(ov_sn))
+                        {
+                            sn_lookup.add(ov_sn);
+                        }
+                        
+                        r_map = map();
+                        r_map.put("num", row_num);
+                        r_map.put("cu", cu_sn);
+                        r_map.put("ov", ov_sn);
+                        r_map.put("sale_dt", r_sale);
+                        r_map.put("warr_m", r_warr);
+                        r_map.put("ext_yrs", r_ext);
+                        r_map.put("rate", r_rate);
+                        r_map.put("gst_pct", r_gst);
+                        r_map.put("inv_ref", r_inv);
+                        r_map.put("notes", r_notes);
+                        parsed_rows.add(r_map);
+                    }
+                }
+            }
+        }
+        
+        if(row_num == 0)
+        {
+            return result;
+        }
+        
+        // 4. Batch fetch Devices & active Deployments
+        dev_id_map = map();
+        dev_sn_map = map();
+        dev_type_map = map();
+        dev_stage_map = map();
+        dev_state_map = map();
+        dev_cust_map = map();
+        dev_pm_map = map();
+        dev_ids_list = list();
+        
+        if(sn_lookup.size() > 0)
+        {
+            for each d_rec in Devices[Serial_Number in sn_lookup]
+            {
+                sn_key = d_rec.Serial_Number.trim().toUpperCase();
+                dev_id_map.put(sn_key, d_rec.ID);
+                dev_sn_map.put(sn_key, d_rec.Serial_Number.trim());
+                dev_type_map.put(sn_key, d_rec.Device_Type);
+                dev_stage_map.put(sn_key, d_rec.Device_Stage);
+                dev_state_map.put(sn_key, d_rec.Device_State);
+                if(d_rec.Current_Customer != null)
+                {
+                    dev_cust_map.put(sn_key, d_rec.Current_Customer);
+                }
+                if(d_rec.Product_Model != null)
+                {
+                    dev_pm_map.put(sn_key, d_rec.Product_Model);
+                }
+                dev_ids_list.add(d_rec.ID);
+            }
+        }
+        
+        open_dep_map = map();
+        if(dev_ids_list.size() > 0)
+        {
+            for each op_dep in Deployments[Deployment_State != "Closed" && (Control_Unit in dev_ids_list || Overlay in dev_ids_list)]
+            {
+                if(op_dep.Control_Unit != null)
+                {
+                    open_dep_map.put(op_dep.Control_Unit, true);
+                }
+                if(op_dep.Overlay != null)
+                {
+                    open_dep_map.put(op_dep.Overlay, true);
+                }
+            }
+        }
+        
+        // 5. Row-by-row validation and grid rebuild
+        seen_cus = map();
+        seen_ovs = map();
+        seen_idle_custs = list();
+        out_line_by_num = map();
+        resolved_lines = list();
+        
+        for each r_info in parsed_rows
+        {
+            r_no = r_info.get("num");
+            cu_sn = r_info.get("cu");
+            ov_sn = r_info.get("ov");
+            r_sale = r_info.get("sale_dt");
+            r_warr = r_info.get("warr_m");
+            r_ext = r_info.get("ext_yrs");
+            r_rate = r_info.get("rate");
+            r_gst = r_info.get("gst_pct");
+            r_inv = r_info.get("inv_ref").replaceAll("\\|", " ").trim();
+            r_notes = r_info.get("notes").replaceAll("\\|", " ").trim();
+            r_ok = true;
+            
+            cu_id_val = "0";
+            ov_id_val = "0";
+            cu_pm = null;
+            ov_pm = null;
+            res_cu_sn = cu_sn;
+            res_ov_sn = ov_sn;
+            
+            if(cu_sn == "" && ov_sn == "")
+            {
+                row_errors.add("Row " + r_no + ": Both Control_Unit and Overlay cannot be blank.");
+                r_ok = false;
+            }
+            
+            // Validate Control Unit
+            if(cu_sn != "")
+            {
+                if(!dev_id_map.containKey(cu_sn))
+                {
+                    row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' not found in Devices.");
+                    r_ok = false;
+                }
+                else
+                {
+                    cu_id_n = dev_id_map.get(cu_sn);
+                    cu_rec_sn = dev_sn_map.get(cu_sn);
+                    res_cu_sn = cu_rec_sn;
+                    cu_id_val = "" + cu_id_n;
+                    if(dev_pm_map.containKey(cu_sn))
+                    {
+                        cu_pm = dev_pm_map.get(cu_sn);
+                    }
+                    if(dev_type_map.get(cu_sn) != "Control Unit")
+                    {
+                        row_errors.add("Row " + r_no + ": '" + cu_rec_sn + "' is an Overlay, not a Control Unit.");
+                        r_ok = false;
+                    }
+                    else if(dev_stage_map.get(cu_sn) != "6 - Ready Condition")
+                    {
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is at stage '" + dev_stage_map.get(cu_sn) + "' (needs '6 - Ready Condition').");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        st_cu = dev_state_map.get(cu_sn);
+                        if(st_cu == "Sold")
+                        {
+                            row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is already marked 'Sold' (use Extend CAMC instead).");
+                            r_ok = false;
+                        }
+                        else if(st_cu != "Available in Stock" && st_cu != "Idle with Customer")
+                        {
+                            row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is '" + st_cu + "' (must be Stock or Idle with same customer).");
+                            r_ok = false;
+                        }
+                        else if(open_dep_map.containKey(cu_id_n))
+                        {
+                            row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is linked to an open Deployment.");
+                            r_ok = false;
+                        }
+                        else if(st_cu == "Idle with Customer" && dev_cust_map.containKey(cu_sn))
+                        {
+                            c_idle = dev_cust_map.get(cu_sn);
+                            if(!seen_idle_custs.contains(c_idle))
+                            {
+                                seen_idle_custs.add(c_idle);
+                            }
+                            if(customer_id != null && c_idle != customer_id)
+                            {
+                                row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is 'Idle with Customer' at a different customer site.");
+                                r_ok = false;
+                            }
+                        }
+                    }
+                    if(seen_cus.containKey(cu_sn))
+                    {
+                        row_errors.add("Row " + r_no + ": Duplicate CU '" + cu_rec_sn + "' (also on Row " + seen_cus.get(cu_sn) + ").");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        seen_cus.put(cu_sn, r_no);
+                    }
+                }
+            }
+            
+            // Validate Overlay
+            if(ov_sn != "")
+            {
+                if(!dev_id_map.containKey(ov_sn))
+                {
+                    row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' not found in Devices.");
+                    r_ok = false;
+                }
+                else
+                {
+                    ov_id_n = dev_id_map.get(ov_sn);
+                    ov_rec_sn = dev_sn_map.get(ov_sn);
+                    res_ov_sn = ov_rec_sn;
+                    ov_id_val = "" + ov_id_n;
+                    if(dev_pm_map.containKey(ov_sn))
+                    {
+                        ov_pm = dev_pm_map.get(ov_sn);
+                    }
+                    if(dev_type_map.get(ov_sn) != "Overlay")
+                    {
+                        row_errors.add("Row " + r_no + ": '" + ov_rec_sn + "' is a Control Unit, not an Overlay.");
+                        r_ok = false;
+                    }
+                    else if(dev_stage_map.get(ov_sn) != "6 - Ready Condition")
+                    {
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is at stage '" + dev_stage_map.get(ov_sn) + "' (needs '6 - Ready Condition').");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        st_ov = dev_state_map.get(ov_sn);
+                        if(st_ov == "Sold")
+                        {
+                            row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is already marked 'Sold' (use Extend CAMC instead).");
+                            r_ok = false;
+                        }
+                        else if(st_ov != "Available in Stock" && st_ov != "Idle with Customer")
+                        {
+                            row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is '" + st_ov + "' (must be Stock or Idle with same customer).");
+                            r_ok = false;
+                        }
+                        else if(open_dep_map.containKey(ov_id_n))
+                        {
+                            row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is linked to an open Deployment.");
+                            r_ok = false;
+                        }
+                        else if(st_ov == "Idle with Customer" && dev_cust_map.containKey(ov_sn))
+                        {
+                            o_idle = dev_cust_map.get(ov_sn);
+                            if(!seen_idle_custs.contains(o_idle))
+                            {
+                                seen_idle_custs.add(o_idle);
+                            }
+                            if(customer_id != null && o_idle != customer_id)
+                            {
+                                row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is 'Idle with Customer' at a different customer site.");
+                                r_ok = false;
+                            }
+                        }
+                    }
+                    if(seen_ovs.containKey(ov_sn))
+                    {
+                        row_errors.add("Row " + r_no + ": Duplicate OV '" + ov_rec_sn + "' (also on Row " + seen_ovs.get(ov_sn) + ").");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        seen_ovs.put(ov_sn, r_no);
+                    }
+                }
+            }
+            
+            // Pairing check
+            if(cu_pm != null && ov_pm != null)
+            {
+                pair_res = thisapp.check_device_pairing(cu_pm, ov_pm);
+                if(pair_res.get("compatible") != "true")
+                {
+                    row_errors.add("Row " + r_no + ": " + pair_res.get("reason"));
+                    r_ok = false;
+                }
+            }
+            
+            // Auto-resolve model defaults when columns left blank
+            eff_pm = cu_pm;
+            if(eff_pm == null)
+            {
+                eff_pm = ov_pm;
+            }
+            if(r_warr == "")
+            {
+                def_w = 12;
+                if(eff_pm != null && pm_warr_map.containKey(eff_pm))
+                {
+                    def_w = pm_warr_map.get(eff_pm);
+                }
+                r_warr = "" + def_w;
+            }
+            if(r_rate == "")
+            {
+                def_r = 0.0;
+                if(cu_pm != null && pm_camc_map.containKey(cu_pm) && pm_camc_map.get(cu_pm) > def_r)
+                {
+                    def_r = pm_camc_map.get(cu_pm);
+                }
+                if(ov_pm != null && pm_camc_map.containKey(ov_pm) && pm_camc_map.get(ov_pm) > def_r)
+                {
+                    def_r = pm_camc_map.get(ov_pm);
+                }
+                r_rate = "" + def_r.round(2);
+            }
+            
+            // Validate Sale_Date
+            norm_sale_s = r_sale;
+            dp = r_sale.toList("-");
+            if(dp.size() != 3)
+            {
+                row_errors.add("Row " + r_no + ": Invalid Sale_Date '" + r_sale + "'. Use dd-MMM-yyyy (e.g., 31-Dec-2026).");
+                r_ok = false;
+            }
+            else
+            {
+                dd_s = dp.get(0).trim();
+                dm_s = dp.get(1).trim().toUpperCase();
+                dy_s = dp.get(2).trim();
+                if(!dd_s.isNumber() || !dy_s.isNumber() || dy_s.length() != 4 || !mon_num.containKey(dm_s))
+                {
+                    row_errors.add("Row " + r_no + ": Invalid Sale_Date '" + r_sale + "'. Use dd-MMM-yyyy.");
+                    r_ok = false;
+                }
+                else
+                {
+                    dd_n = dd_s.toLong();
+                    dm_n = mon_num.get(dm_s);
+                    dy_n = dy_s.toLong();
+                    max_d = 31;
+                    if(dm_n == 4 || dm_n == 6 || dm_n == 9 || dm_n == 11)
+                    {
+                        max_d = 30;
+                    }
+                    else if(dm_n == 2)
+                    {
+                        max_d = 28;
+                        if((dy_n % 4 == 0 && dy_n % 100 != 0) || (dy_n % 400 == 0))
+                        {
+                            max_d = 29;
+                        }
+                    }
+                    if(dd_n < 1 || dd_n > max_d || dy_n < 2000 || dy_n > 2099)
+                    {
+                        row_errors.add("Row " + r_no + ": Sale_Date out of range '" + r_sale + "'.");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        dd_pad = "" + dd_n;
+                        if(dd_n < 10)
+                        {
+                            dd_pad = "0" + dd_n;
+                        }
+                        norm_sale_s = dd_pad + "-" + mon_title.get(dm_s) + "-" + dy_n;
+                    }
+                }
+            }
+            
+            // Validate Warranty_Months & Extra_CAMC_Years
+            warr_m_val = 0;
+            if(!r_warr.isNumber() || r_warr.contains("."))
+            {
+                row_errors.add("Row " + r_no + ": Warranty_Months '" + r_warr + "' must be a whole number (e.g., 12 or 0).");
+                r_ok = false;
+            }
+            else
+            {
+                warr_m_val = r_warr.toLong();
+                if(warr_m_val < 0 || warr_m_val > 120)
+                {
+                    row_errors.add("Row " + r_no + ": Warranty_Months must be between 0 and 120.");
+                    r_ok = false;
+                }
+            }
+            
+            ext_yrs_val = 0.0;
+            if(!r_ext.isDecimal() && !r_ext.isNumber())
+            {
+                row_errors.add("Row " + r_no + ": Extra_CAMC_Years '" + r_ext + "' must be numeric (e.g., 0, 1, 2).");
+                r_ok = false;
+            }
+            else
+            {
+                ext_yrs_val = r_ext.toDecimal().round(2);
+                if(ext_yrs_val < 0 || ext_yrs_val > 20)
+                {
+                    row_errors.add("Row " + r_no + ": Extra_CAMC_Years must be between 0 and 20.");
+                    r_ok = false;
+                }
+                else if(ext_yrs_val > 0 && (ext_yrs_val * 12).round(0).toLong() < 1)
+                {
+                    row_errors.add("Row " + r_no + ": Extra_CAMC_Years must cover at least 1 month.");
+                    r_ok = false;
+                }
+            }
+            
+            if(r_ok && warr_m_val == 0 && ext_yrs_val == 0)
+            {
+                row_errors.add("Row " + r_no + ": Both Warranty_Months and Extra_CAMC_Years cannot be 0.");
+                r_ok = false;
+            }
+            
+            // Validate Annual_CAMC_Rate & GST_%
+            rate_val = 0.0;
+            if(!r_rate.isDecimal() && !r_rate.isNumber())
+            {
+                row_errors.add("Row " + r_no + ": Annual_CAMC_Rate '" + r_rate + "' must be numeric.");
+                r_ok = false;
+            }
+            else
+            {
+                rate_val = r_rate.toDecimal().round(2);
+                if(rate_val < 0)
+                {
+                    row_errors.add("Row " + r_no + ": Annual_CAMC_Rate cannot be negative.");
+                    r_ok = false;
+                }
+                r_rate = "" + rate_val;
+            }
+            
+            gst_val = 18.0;
+            if(!r_gst.isDecimal() && !r_gst.isNumber())
+            {
+                row_errors.add("Row " + r_no + ": GST_% '" + r_gst + "' must be numeric (e.g., 18 or 5).");
+                r_ok = false;
+            }
+            else
+            {
+                gst_val = r_gst.toDecimal().round(2);
+                if(gst_val < 0 || gst_val > 100)
+                {
+                    row_errors.add("Row " + r_no + ": GST_% must be between 0 and 100.");
+                    r_ok = false;
+                }
+                r_gst = "" + gst_val;
+            }
+            
+            out_line = res_cu_sn + " | " + res_ov_sn + " | " + norm_sale_s + " | " + r_warr + " | " + r_ext + " | " + r_rate + " | " + r_gst + " | " + r_inv + " | " + r_notes;
+            out_line_by_num.put(r_no, out_line);
+            
+            if(r_ok)
+            {
+                resolved_lines.add(cu_id_val + "|" + ov_id_val + "|" + res_cu_sn + "|" + res_ov_sn + "|" + norm_sale_s + "|" + warr_m_val + "|" + ext_yrs_val + "|" + rate_val + "|" + gst_val + "|" + r_inv + "|" + r_notes);
+            }
+        }
+        
+        if(seen_idle_custs.size() > 1)
+        {
+            row_errors.add("Batch Custody Conflict: Selected 'Idle with Customer' devices belong to " + seen_idle_custs.size() + " different customers.");
+        }
+        
+        // Reconstruct aligned grid
+        grid_lines = list();
+        grid_lines.add(header_line);
+        for each idx_num in row_order_nums
+        {
+            if(syntax_line_map.containKey(idx_num))
+            {
+                grid_lines.add(syntax_line_map.get(idx_num));
+            }
+            else if(out_line_by_num.containKey(idx_num))
+            {
+                grid_lines.add(out_line_by_num.get(idx_num));
+            }
+        }
+        aligned_rows_text = thisapp.format_aligned_grid(grid_lines);
+        result.put("rows_text", aligned_rows_text);
+        
+        // Issue-only HTML Validation
+        is_ok = (row_num > 0 && row_errors.size() == 0);
+        preview_out = "";
+        show_val = "false";
+        if(row_errors.size() > 0)
+        {
+            show_val = "true";
+            preview_out = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;line-height:1.45;'>";
+            preview_out = preview_out + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;'>";
+            preview_out = preview_out + "<div style='font-weight:700;font-size:12.5px;margin-bottom:5px;'>Fix " + row_errors.size() + " Issue(s):</div><ol style='margin:0;padding-left:18px;'>";
+            for each e_line in row_errors
+            {
+                preview_out = preview_out + "<li style='margin-bottom:3px;'>" + e_line + "</li>";
+            }
+            preview_out = preview_out + "</ol></div></div>";
+        }
+        
+        alert_str = "";
+        if(row_errors.size() > 0)
+        {
+            alert_str = "Cannot Submit Sale (" + row_errors.size() + " issue(s) found):\n\n";
+            shown = 0;
+            for each e_line in row_errors
+            {
+                if(shown < 8)
+                {
+                    shown = shown + 1;
+                    alert_str = alert_str + "- " + e_line + "\n";
+                }
+            }
+            if(row_errors.size() > 8)
+            {
+                rem = row_errors.size() - 8;
+                alert_str = alert_str + "...and " + rem + " more.";
+            }
+        }
+        
+        resolved_out = "";
+        if(is_ok && resolved_lines.size() > 0)
+        {
+            for each rl in resolved_lines
+            {
+                if(resolved_out != "")
+                {
+                    resolved_out = resolved_out + "\n";
+                }
+                resolved_out = resolved_out + rl;
+            }
+        }
+        
+        result.put("preview_text", preview_out);
+        result.put("show_validation", show_val);
+        result.put("is_valid", is_ok.toString());
+        result.put("has_data_rows", (row_num > 0).toString());
+        result.put("error_alert", alert_str);
+        result.put("resolved_csv", resolved_out);
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("validate_sell_device_rows", "scripts/functions/validate_sell_device_rows.deluge", "Sell_Devices -> Validation", "" + e.lineNo, "" + e.type, "" + e.message, "customer_id=" + customer_id);
+        result.put("_error", err_log);
+        result.put("error_alert", err_log);
+        result.put("show_validation", "true");
+    }
+    return result;
+}

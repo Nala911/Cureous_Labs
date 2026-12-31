@@ -1,0 +1,159 @@
+string handle_extend_camc(int customer_id, string camc_rows_text)
+{
+    // ==============================================================================
+    // Module Name  : Extend CAMC (Atomic Submit Handler)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Extend_CAMC -> Submit Button -> On Click
+    // File Path    : scripts/functions/handle_extend_camc.deluge
+    // Fields Used  : [Customer, Control_Unit, Overlay, Coverage_Type, Sale_Date,
+    //                 Start_Date, End_Date, Duration_Years, CAMC_Annual_Rate,
+    //                 GST_Percent, GST_Amount, Total_Amount, Invoice_Ref,
+    //                 Coverage_Summary, Notes]
+    // Cross-Forms  : [Warranty_CAMC, Devices, Customers]
+    // Purpose      : Validates CAMC_Rows server-side, inserts 'Extended CAMC'
+    //                records into Warranty_CAMC with calculated GST_Amount and
+    //                Total_Amount, and updates Devices.Coverage_Valid_Till via
+    //                recompute_device_warranty inside try-catch error protection.
+    // Optimization : Zero queries inside insert loop; single recompute_device_warranty
+    //                batch pass after all inserts.
+    // ==============================================================================
+    err_msg = "";
+    try
+    {
+        if(customer_id == null)
+        {
+            return "Customer is mandatory. Please select the customer.";
+        }
+        
+        val_res = thisapp.validate_extend_camc_rows(camc_rows_text, customer_id);
+        if(val_res.get("has_data_rows") != "true")
+        {
+            return "No devices entered. Select Sold Control Units / Overlays above or enter rows in CAMC Rows.";
+        }
+        if(val_res.get("is_valid") != "true")
+        {
+            if(val_res.get("error_alert") != null && val_res.get("error_alert") != "")
+            {
+                return val_res.get("error_alert").toString();
+            }
+            return "Please resolve all errors in CAMC Rows before submitting.";
+        }
+        
+        resolved_csv = val_res.get("resolved_csv").toString();
+        if(resolved_csv.trim() == "")
+        {
+            return "No valid rows found to process.";
+        }
+        
+        cust_prefix = thisapp.format_deployment_summary(customer_id, "", "");
+        ext_dev_ids = list();
+        
+        for each r_line in resolved_csv.toList("\n")
+        {
+            if(r_line.trim() != "")
+            {
+                cols = (r_line + "|_END_").toList("|");
+                if(cols.size() >= 11)
+                {
+                    cu_str = cols.get(0).toString().trim();
+                    ov_str = cols.get(1).toString().trim();
+                    cu_sn = cols.get(2).toString().trim();
+                    ov_sn = cols.get(3).toString().trim();
+                    start_s = cols.get(4).toString().trim();
+                    yrs_val = cols.get(5).toString().trim().toDecimal();
+                    rate_val = cols.get(6).toString().trim().toDecimal();
+                    gst_pct = cols.get(7).toString().trim().toDecimal();
+                    inv_ref = cols.get(8).toString().trim();
+                    r_notes = cols.get(9).toString().trim();
+                    sale_s = cols.get(10).toString().trim();
+                    
+                    cu_id_val = null;
+                    if(cu_str != "" && cu_str != "0")
+                    {
+                        cu_id_val = cu_str.toLong();
+                        if(!ext_dev_ids.contains(cu_id_val))
+                        {
+                            ext_dev_ids.add(cu_id_val);
+                        }
+                    }
+                    ov_id_val = null;
+                    if(ov_str != "" && ov_str != "0")
+                    {
+                        ov_id_val = ov_str.toLong();
+                        if(!ext_dev_ids.contains(ov_id_val))
+                        {
+                            ext_dev_ids.add(ov_id_val);
+                        }
+                    }
+                    
+                    base_sum = cust_prefix;
+                    if(cu_sn != "")
+                    {
+                        if(base_sum != "")
+                        {
+                            base_sum = base_sum + " | " + cu_sn;
+                        }
+                        else
+                        {
+                            base_sum = cu_sn;
+                        }
+                    }
+                    if(ov_sn != "")
+                    {
+                        if(base_sum != "")
+                        {
+                            base_sum = base_sum + " | " + ov_sn;
+                        }
+                        else
+                        {
+                            base_sum = ov_sn;
+                        }
+                    }
+                    cov_sum = base_sum + " | Extended CAMC";
+                    
+                    start_dt = start_s.toDate("dd-MMM-yyyy");
+                    sale_dt = sale_s.toDate("dd-MMM-yyyy");
+                    ext_months = (yrs_val * 12).round(0).toLong();
+                    end_dt = start_dt.addMonth(ext_months).subDay(1);
+                    sub_tot = (rate_val * yrs_val).round(2);
+                    gst_amt = (sub_tot * gst_pct / 100.0).round(2);
+                    tot_amt = (sub_tot + gst_amt).round(2);
+                    
+                    insert into Warranty_CAMC
+                    [
+                        Customer = customer_id
+                        Control_Unit = cu_id_val
+                        Overlay = ov_id_val
+                        Coverage_Type = "Extended CAMC"
+                        Sale_Date = sale_dt
+                        Start_Date = start_dt
+                        End_Date = end_dt
+                        Duration_Years = yrs_val
+                        CAMC_Annual_Rate = rate_val
+                        GST_Percent = gst_pct
+                        GST_Amount = gst_amt
+                        Total_Amount = tot_amt
+                        Invoice_Ref = inv_ref
+                        Coverage_Summary = cov_sum
+                        Notes = r_notes
+                    ];
+                }
+            }
+        }
+        
+        if(ext_dev_ids.size() > 0)
+        {
+            sync_err = thisapp.recompute_device_warranty(ext_dev_ids);
+            if(sync_err != "")
+            {
+                return sync_err;
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "customer_id=" + customer_id;
+        err_msg = thisapp.format_error_log("handle_extend_camc", "scripts/functions/handle_extend_camc.deluge", "Extend_CAMC -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return err_msg;
+}

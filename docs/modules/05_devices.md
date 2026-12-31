@@ -68,12 +68,15 @@
      - `2 - OV in Stitching`
 9. **Device State** `[Dropdown - Hidden on Add]` (Commercial & deployment state)
    - Field Link Name: `Device_State`
-   - Options: `"Rentally Active"`, `"Active in Demo"`, `"Idle with Customer"`, `"Available in Stock"`
-   - Form Behavior: Hidden on Add (defaults to "Available in Stock" in background); Visible & Locked in Edit mode; updated during active customer deployment, returns, or stock intake.
+   - Options: `"Rentally Active"`, `"Active in Demo"`, `"Idle with Customer"`, `"Available in Stock"`, `"Sold"`
+   - Form Behavior: Hidden on Add (defaults to "Available in Stock" in background); Visible & Locked in Edit mode; updated during active customer deployment, returns, stock intake, or direct sale (`Warranty_CAMC` / `Sell_Devices`).
 10. **Mfg Date** `[Date - Hidden on Add / Disabled on Edit]` (Immutable manufacturing completion date)
     - Field Link Name: `Mfg_Date`
     - Form Behavior: Hidden on Add; Visible & Disabled in Edit mode. Automatically stamped once with `zoho.currentdate` the first time the device reaches `"6 - Ready Condition"` (via `Devices` Form, `Update_Device_Stage`, `Bulk_Create_Devices`, `Close_Deployments`, or `Swap_Devices`) and remains unchanged through subsequent repairs, disinfection, or retesting.
-11. **Bulk Create Mode?** `[Decision Box - Default false on Add / Hidden on Edit]`
+11. **Sale Date / Warranty End Date / Coverage Valid Till / Coverage Status** `[Date, Date, Date, Formula - Hidden Unless Device_State == "Sold"]`
+    - Field Link Names: `Sale_Date`, `Warranty_End_Date`, `Coverage_Valid_Till`, `Coverage_Status`
+    - Form Behavior: `Sale_Date`, `Warranty_End_Date`, and `Coverage_Valid_Till` are hidden on Add and non-Sold records, and shown disabled on Edit when `Device_State == "Sold"` (auto-synced by `recompute_device_warranty`). `Coverage_Status` is a live Formula field evaluating `"Active (Standard Warranty)"`, `"Active (Extended CAMC)"`, or `"Expired"` when `"Sold"` (blank otherwise; untouched by script UI commands per Law 5 Rule 5).
+12. **Bulk Create Mode?** `[Decision Box - Default false on Add / Hidden on Edit]`
     - Field Link Name: `Bulk_Mode`
     - Form Behavior: Shown only in Add mode (`default = false`). Checking `Bulk_Mode` immediately switches via `openUrl` (`2_3_Devices_onuserinput_bulk_mode.deluge`) to `Bulk_Create_Devices` so warehouse staff can jump straight to batch intake without sidebar navigation.
 
@@ -136,7 +139,7 @@
 - **File**: `scripts/05_devices/form_devices/6_Devices_ondelete.deluge`
 - **Trigger**: Deleted -> Form Actions -> On Validate
 - **Plain English Logic**:
-  - Step 1: Blocks deletion via `cancel delete` if `Device_State` is `"Rentally Active"` / `"Active in Demo"`, or if any `Deployments` record references the device as `Control_Unit` or `Overlay`.
+  - Step 1: Blocks deletion via `cancel delete` if `Device_State` is `"Rentally Active"`, `"Active in Demo"`, or `"Sold"`, or if any `Deployments` or `Warranty_CAMC` record references the device as `Control_Unit` or `Overlay`.
 
 ---
 
@@ -152,6 +155,8 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 | **Update Stage** | `All_Devices` -> Multiple Records | Always | `open_update_stage(Devices selected_devices)` *(Namespace: `Default` / `devices_actions`)* | `Update_Device_Stage` | `scripts/05_devices/stateless_update_stage/` |
 | **Update Custody** | `All_Devices` -> Multiple Records | Always | `open_update_custody(Devices selected_devices)` *(Namespace: `Default` / `devices_actions`)* | `Update_Device_Custody` | `scripts/05_devices/stateless_update_custody/` |
 | **Deploy Devices** | `All_Devices` -> Multiple Records | Always | `open_deploy_devices(Devices selected_devices)` *(Namespace: `Default` / `devices_actions`)* | `Deployments` *(pre-filled popup)* | `scripts/05_devices/report_all_devices/` |
+| **Sell Devices** | `All_Devices` -> Multiple Records | Always | `open_sell_devices(Devices selected_devices)` *(Namespace: `devices_actions`)* | `Sell_Devices` | `scripts/10_warranty_camc/stateless_sell_devices/` |
+| **Extend CAMC** | `All_Devices` -> Multiple Records | Always | `open_extend_camc(Devices selected_devices)` *(Namespace: `devices_actions`)* | `Extend_CAMC` | `scripts/10_warranty_camc/stateless_extend_camc/` |
 
 ### A. Utility 1: Update Device Stage (`Update_Device_Stage`)
 - **Form Type**: Stateless Form (No record storage; executes Deluge on submit)
@@ -159,10 +164,10 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 - **Fields**:
   1. **Select Devices** `[Lookup -> Devices, displaying Serial_Number - Multi-Select]`
      - Field Link Name: `Select_Devices`
-     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; filtered via Native Lookup Filter to exclude `"Rentally Active"` and `"Active in Demo"` devices.
+     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; filtered via Native Lookup Filter to exclude `"Rentally Active"`, `"Active in Demo"`, and `"Sold"` devices.
   2. **New Device Stage** `[Dropdown]`
      - Field Link Name: `New_Device_Stage`
-     - Choices: Dynamically populated on load via `scripts/functions/get_device_stages.deluge` (`thisapp.get_device_stages("All")` — all 12 unified lifecycle choices: 8 shared stages + CU Stages 1–2 + OV Stages 1–2); no manual Form Builder choices required.
+     - Choices: Dynamically scoped via `scripts/functions/get_device_stages.deluge` (`"Control Unit"`, `"Overlay"`, or `"All"` for mixed/empty selections); no manual Form Builder choices required.
   3. **Return Report** `[Single Line - Hidden System Helper]`
      - Field Link Name: `Return_Report`
      - Behavior: Hidden on load; receives `All_Devices` when opened in a popup from Report Custom Action so Submit refreshes the parent report and closes the modal.
@@ -170,7 +175,9 @@ To provide high-speed, user-friendly batch processing without relying on Creator
   - By default, if the batch contains mixed hardware types (Control Units and Overlays), shared stages (`0`, `3`, `4`, `5`, `6 - Ready Condition`, `Retesting Needed`, `Repair Needed`, `Disinfection Needed`) apply identically to all devices, while hardware-specific Stages 1–2 automatically map to the counterpart stage for the respective hardware (e.g. `1 - CU Enclosure Mfg in Progress` $\leftrightarrow$ `1 - OV in Screen Printing / Welding`).
 - **Workflows**:
   - **On Load**: `scripts/05_devices/stateless_update_stage/1_Update_Device_Stage_onload.deluge`
-    - Hides `Return_Report`, relies on the Native Lookup Filter for full `Select_Devices` search, validates any URL pre-filled `Select_Devices` IDs (excluding `"Rentally Active"` / `"Active in Demo"` devices and alerting if excluded), and populates `New_Device_Stage` dynamically from `scripts/functions/get_device_stages.deluge`.
+    - Hides `Return_Report`, relies on the Native Lookup Filter for full `Select_Devices` search, validates any URL pre-filled `Select_Devices` IDs (excluding `"Rentally Active"` / `"Active in Demo"` devices), and scopes `New_Device_Stage` choices to Control Unit, Overlay, or All stages based on the selected hardware types.
+  - **On User Input (Select Devices)**: `scripts/05_devices/stateless_update_stage/2_1_Update_Device_Stage_onuserinput_select_devices.deluge`
+    - Dynamically re-scopes `New_Device_Stage` to Control Unit, Overlay, or All stages when users pick or change `Select_Devices` standalone, preserving any valid already-chosen stage.
   - **On Click of Submit**: `scripts/05_devices/stateless_update_stage/5_1_Update_Device_Stage_onclick_submit.deluge` (delegates to `scripts/functions/handle_update_device_stage.deluge`)
     - Thin wrapper invokes `thisapp.handle_update_device_stage(...)` inside `try-catch` error protection (`format_error_log`). Validates selection and stage, fetches target device records in 1 batch query, blocks execution if any selected device is `"Rentally Active"` or `"Active in Demo"`, iterates and updates `Device_Stage` with automatic hardware-stage mapping, alerts only on validation/runtime error, and refreshes parent report & closes modal (popup) or redirects to `All_Devices` (standalone).
 
@@ -180,25 +187,30 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 - **Fields**:
   1. **Select Devices** `[Lookup -> Devices, displaying Serial_Number - Multi-Select]`
      - Field Link Name: `Select_Devices`
-     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; filtered via Native Lookup Filter to exclude `"Rentally Active"` and `"Active in Demo"` devices.
+     - Behavior: Interactive field populated by user or pre-filled from `All_Devices` report custom action; filtered via Native Lookup Filter to exclude `"Rentally Active"`, `"Active in Demo"`, and `"Sold"` devices.
   2. **Target Office** `[Lookup -> Offices, displaying Office_Name]`
      - Field Link Name: `Target_Office`
      - Behavior: Displayed side-by-side with `Target_Customer` on load; selecting an office auto-clears `Target_Customer`.
   3. **Target Customer** `[Lookup -> Customers, displaying Customer_Name]`
      - Field Link Name: `Target_Customer`
-     - Behavior: Displayed side-by-side with `Target_Office` on load; selecting a customer auto-clears `Target_Office`.
-  4. **Return Report** `[Single Line - Hidden System Helper]`
+     - Behavior: Displayed side-by-side with `Target_Office` on load; selecting a customer auto-clears `Target_Office` and hides `Device_Condition`.
+  4. **Device Condition** `[Dropdown]`
+     - Field Link Name: `Device_Condition`
+     - Behavior: Hidden by default; revealed, enabled, and defaulted to `"Disinfection Needed"` whenever `Target_Office` is chosen and `Select_Devices` includes at least one `"Idle with Customer"` unit returning to stock; Choices: `"Disinfection Needed"`, `"Retesting Needed"`, `"Repair Needed"`, `"6 - Ready Condition"`.
+  5. **Return Report** `[Single Line - Hidden System Helper]`
      - Field Link Name: `Return_Report`
      - Behavior: Hidden on load; receives `All_Devices` when opened in a popup from Report Custom Action so Submit refreshes the parent report and closes the modal.
 - **Workflows**:
   - **On Load**: `scripts/05_devices/stateless_update_custody/1_Update_Device_Custody_onload.deluge`
-    - Hides `Return_Report`, ensures both `Target_Office` and `Target_Customer` are visible and enabled side-by-side, relies on the Native Lookup Filter for full `Select_Devices` search, and validates only URL pre-filled `Select_Devices` IDs (alerting if active devices were excluded).
+    - Hides `Return_Report` and `Device_Condition` initially, ensures both `Target_Office` and `Target_Customer` are visible and enabled side-by-side, relies on the Native Lookup Filter for full `Select_Devices` search, and validates only URL pre-filled `Select_Devices` IDs (excluding active deployments and `"Sold"` devices).
   - **On User Input (Target Office)**: `scripts/05_devices/stateless_update_custody/2_1_Update_Device_Custody_onuserinput_target_office.deluge`
-    - Auto-clears `Target_Customer` whenever a `Target_Office` is selected.
+    - Auto-clears `Target_Customer` whenever a `Target_Office` is selected, and reveals `Device_Condition` (defaulting to `"Disinfection Needed"`) if any selected device is `"Idle with Customer"`.
   - **On User Input (Target Customer)**: `scripts/05_devices/stateless_update_custody/2_2_Update_Device_Custody_onuserinput_target_customer.deluge`
-    - Auto-clears `Target_Office` whenever a `Target_Customer` is selected.
+    - Auto-clears `Target_Office` and hides/clears `Device_Condition` whenever a `Target_Customer` is selected.
+  - **On User Input (Select Devices)**: `scripts/05_devices/stateless_update_custody/2_3_Update_Device_Custody_onuserinput_select_devices.deluge`
+    - Reveals `Device_Condition` (defaulting to `"Disinfection Needed"`) when `Target_Office` is already selected and `Select_Devices` includes at least one `"Idle with Customer"` unit.
   - **On Click of Submit**: `scripts/05_devices/stateless_update_custody/5_1_Update_Device_Custody_onclick_submit.deluge` (delegates to `scripts/functions/handle_update_device_custody.deluge`)
-    - Thin wrapper invokes `thisapp.handle_update_device_custody(...)` inside `try-catch` error protection (`format_error_log`). Validates selections, fetches target devices and checks active states (`"Rentally Active"` / `"Active in Demo"`) plus open `Deployments` (`Deployment_State != "Closed"`). Enforces `"6 - Ready Condition"` when `Target_Customer` is selected. For `Target_Office`: updates `Current_Office`, clears `Current_Customer`, and sets `Device_State = "Available in Stock"`. For `Target_Customer`: updates `Current_Customer`, clears `Current_Office`, and sets `Device_State = "Idle with Customer"` (so devices are parked at the customer site until an active `Deployments` record marks them `"Rentally Active"` or `"Active in Demo"`). Alerts only on validation/runtime error, and refreshes parent report & closes modal (popup) or redirects to `All_Devices` (standalone).
+    - Thin wrapper invokes `thisapp.handle_update_device_custody(...)` inside `try-catch` error protection (`format_error_log`). Validates selections, fetches target devices and checks `"Sold"` / active states (`"Rentally Active"` / `"Active in Demo"`) plus open `Deployments` (`Deployment_State != "Closed"`). Enforces `"6 - Ready Condition"` when `Target_Customer` is selected, and requires `Device_Condition` when returning `"Idle with Customer"` units to `Target_Office`. For `Target_Office`: updates `Current_Office`, clears `Current_Customer`, sets `Device_State = "Available in Stock"`, and updates `Device_Stage = Device_Condition` (plus `Mfg_Date` if `"6 - Ready Condition"` and blank) specifically on `"Idle with Customer"` units. For `Target_Customer`: updates `Current_Customer`, clears `Current_Office`, and sets `Device_State = "Idle with Customer"`. Alerts only on validation/runtime error, and refreshes parent report & closes modal (popup) or redirects to `All_Devices` (standalone).
 
 ### C. Utility 3: Bulk Create Devices (`Bulk_Create_Devices`)
 - **Form Type**: Stateless Form (No record storage; launched via `Devices` Add `Bulk_Mode` toggle or Sidebar; executes Deluge on submit)
@@ -233,6 +245,12 @@ To provide high-speed, user-friendly batch processing without relying on Creator
 - **Action 2**: `Update Custody` -> Collects selected device IDs and opens `Update_Device_Custody` in a pop-up window (`Select_Devices` and `Return_Report=All_Devices`); exclusions are alerted inside `On Load`.
   - **Function File**: `scripts/05_devices/report_all_devices/5_2_All_Devices_customaction_open_update_custody.deluge`
   - **Function Signature**: `void open_update_custody(Devices selected_devices)`
-- **Action 3**: `Deploy Devices` -> Smart router: for 1 or 2 ready devices (at most 1 Control Unit and 1 Overlay), opens `Deployments` in a pre-filled popup window (`Control_Unit`, `Overlay`, `Customer`, and `Return_Report=All_Devices`); for `3+` selected devices (or `2+` Control Units / `2+` Overlays), opens `Bulk_Deploy_Devices` in full `"same window"` view with ready `Select_Control_Units`, `Select_Overlays`, detected `Customer`, `Return_Report=All_Devices`, and any exclusion alerts (`Launch_Alert`).
+- **Action 3**: `Deploy Devices` -> Smart router: excludes `"Rentally Active"`, `"Active in Demo"`, `"Sold"`, and non-ready assets; for 1 or 2 ready devices (at most 1 Control Unit and 1 Overlay), opens `Deployments` in a pre-filled popup window (`Control_Unit`, `Overlay`, `Customer`, and `Return_Report=All_Devices`); for `3+` selected devices (or `2+` Control Units / `2+` Overlays), opens `Bulk_Deploy_Devices` in full `"same window"` view with ready `Select_Control_Units`, `Select_Overlays`, detected `Customer`, `Return_Report=All_Devices`, and any exclusion alerts (`Launch_Alert`).
   - **Function File**: `scripts/05_devices/report_all_devices/5_3_All_Devices_customaction_open_deploy_devices.deluge`
   - **Function Signature**: `void open_deploy_devices(Devices selected_devices)`
+- **Action 4**: `Sell Devices` -> Collects ready Stock/Idle Control Units & Overlays (excluding deployed or sold assets), auto-detects single Idle Customer, and opens `Sell_Devices` in full `"same window"` canvas with `Return_Report=All_Devices`.
+  - **Function File**: `scripts/05_devices/report_all_devices/5_4_All_Devices_customaction_open_sell_devices.deluge`
+  - **Function Signature**: `void open_sell_devices(Devices selected_devices)` *(Namespace: `devices_actions`)*
+- **Action 5**: `Extend CAMC` -> Collects `"Sold"` Control Units & Overlays from selected devices, auto-detects owner Customer, and opens `Extend_CAMC` in full `"same window"` canvas with `Return_Report=All_Devices`.
+  - **Function File**: `scripts/05_devices/report_all_devices/5_5_All_Devices_customaction_open_extend_camc.deluge`
+  - **Function Signature**: `void open_extend_camc(Devices selected_devices)` *(Namespace: `devices_actions`)*

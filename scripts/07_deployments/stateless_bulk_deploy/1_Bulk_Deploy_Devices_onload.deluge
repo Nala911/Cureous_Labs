@@ -11,7 +11,8 @@
 //                validates URL pre-filled CU/OV selections, auto-detects Customer
 //                custody & default Billing_Mode, processes Launch_Alert codes,
 //                and generates mode-dependent aligned Deployment_Rows.
-// Optimization : At most 2 queries for URL pre-fills plus generate_bulk_deployment_rows.
+// Optimization : Validates ONLY URL pre-filled devices (never scans full fleet);
+//                relies on Native Lookup Filters for unlimited CU/OV search.
 // ==============================================================================
 
 hide Return_Report;
@@ -59,6 +60,8 @@ if(input.Select_Overlays != null)
     }
 }
 
+kept_cus = list();
+kept_ovs = list();
 if(pre_ids.size() > 0)
 {
     open_dev_map = map();
@@ -74,8 +77,6 @@ if(pre_ids.size() > 0)
         }
     }
     
-    kept_cus = list();
-    kept_ovs = list();
     idle_custs = list();
     for each p_dev in Devices[ID in pre_ids]
     {
@@ -100,13 +101,30 @@ if(pre_ids.size() > 0)
             }
         }
     }
-    input.Select_Control_Units = kept_cus;
-    input.Select_Overlays = kept_ovs;
     
     if(input.Customer == null && idle_custs.size() == 1)
     {
         input.Customer = idle_custs.get(0);
     }
+}
+
+// 4b. Keep Native Lookup Filters on Select_Control_Units & Select_Overlays (zero 200-cap :ui.add or full-fleet scan)
+if(kept_cus.size() > 0)
+{
+    input.Select_Control_Units = kept_cus;
+}
+else if(pre_ids.size() > 0)
+{
+    input.Select_Control_Units = list();
+}
+
+if(kept_ovs.size() > 0)
+{
+    input.Select_Overlays = kept_ovs;
+}
+else if(pre_ids.size() > 0)
+{
+    input.Select_Overlays = list();
 }
 
 // 5. Auto-default Billing_Mode from Customer_Type (if Rental & Billing_Mode blank)

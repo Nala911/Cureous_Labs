@@ -47,6 +47,10 @@ void sync_rental_items_from_books(Rental_Items selected_items)
                         if(resp != null && resp.get("code") == 0 && resp.get("item") != null)
                         {
                             full_item = resp.get("item");
+                            if(full_item.get("status") != null && full_item.get("status").toString() != "active")
+                            {
+                                info "Sync Rental Items: Zoho Books item '" + ri.Item_Name + "' (ID " + b_id_str + ") has status '" + full_item.get("status") + "' in Books.";
+                            }
                             new_name = "";
                             if(full_item.get("name") != null)
                             {

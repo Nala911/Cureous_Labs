@@ -68,16 +68,17 @@ string handle_bulk_deploy_devices(int customer_id, string deployment_state, stri
         is_rental = (deployment_state == "Rental");
         
         dev_pm_map = map();
+        pm_name_map = map();
         pm_ri_map = map();
         if(is_rental)
         {
-            cust_type = "";
-            c_rec = Customers[ID == customer_id];
-            if(c_rec != null && c_rec.Customer_Type != null)
+            for each pm_rec in Product_Models[ID != null]
             {
-                cust_type = c_rec.Customer_Type.trim();
+                if(pm_rec.Product_Model_Name != null)
+                {
+                    pm_name_map.put(pm_rec.ID, pm_rec.Product_Model_Name.trim());
+                }
             }
-            
             batch_dev_ids = list();
             for each pre_line in resolved_csv.toList("\n")
             {
@@ -118,47 +119,24 @@ string handle_bulk_deploy_devices(int customer_id, string deployment_state, stri
                 }
             }
             
-            pm_score_map = map();
+            pm_best_rate = map();
             for each ri in Rental_Items[Billing_Mode == eff_mode]
             {
                 if(ri.Product_Model != null && ri.Rental_Item_ID != null && ri.Rental_Item_ID.trim() != "")
                 {
-                    sc = 1;
-                    nm_up = "";
-                    if(ri.Item_Name != null)
+                    cand_rate = 0.0;
+                    if(ri.Rate != null)
                     {
-                        nm_up = ri.Item_Name.toUpperCase();
+                        cand_rate = ri.Rate;
                     }
-                    if(cust_type == "Individual")
+                    prev_r = -1.0;
+                    if(pm_best_rate.containKey(ri.Product_Model))
                     {
-                        if(nm_up.contains("HOME"))
-                        {
-                            sc = 3;
-                        }
-                        else if(!nm_up.contains("HOSPITAL"))
-                        {
-                            sc = 2;
-                        }
+                        prev_r = pm_best_rate.get(ri.Product_Model);
                     }
-                    else if(cust_type == "Business")
+                    if(cand_rate > prev_r)
                     {
-                        if(nm_up.contains("HOSPITAL"))
-                        {
-                            sc = 3;
-                        }
-                        else if(!nm_up.contains("HOME"))
-                        {
-                            sc = 2;
-                        }
-                    }
-                    prev_sc = -1;
-                    if(pm_score_map.containKey(ri.Product_Model))
-                    {
-                        prev_sc = pm_score_map.get(ri.Product_Model);
-                    }
-                    if(sc > prev_sc)
-                    {
-                        pm_score_map.put(ri.Product_Model, sc);
+                        pm_best_rate.put(ri.Product_Model, cand_rate);
                         pm_ri_map.put(ri.Product_Model, ri.ID);
                     }
                 }
@@ -252,14 +230,32 @@ string handle_bulk_deploy_devices(int customer_id, string deployment_state, stri
                     row_period = "";
                     if(is_rental)
                     {
-                        row_pm_id = null;
+                        cu_pm_id = null;
+                        ov_pm_id = null;
                         if(cu_id_val != null && dev_pm_map.containKey(cu_id_val))
                         {
-                            row_pm_id = dev_pm_map.get(cu_id_val);
+                            cu_pm_id = dev_pm_map.get(cu_id_val);
                         }
-                        else if(ov_id_val != null && dev_pm_map.containKey(ov_id_val))
+                        if(ov_id_val != null && dev_pm_map.containKey(ov_id_val))
                         {
-                            row_pm_id = dev_pm_map.get(ov_id_val);
+                            ov_pm_id = dev_pm_map.get(ov_id_val);
+                        }
+                        row_pm_id = cu_pm_id;
+                        if(row_pm_id == null)
+                        {
+                            row_pm_id = ov_pm_id;
+                        }
+                        else if(ov_pm_id != null && cu_pm_id != ov_pm_id)
+                        {
+                            ov_nm_up = "";
+                            if(pm_name_map.containKey(ov_pm_id))
+                            {
+                                ov_nm_up = pm_name_map.get(ov_pm_id).toString().toUpperCase();
+                            }
+                            if(ov_nm_up != "ETURNAL ONE")
+                            {
+                                row_pm_id = ov_pm_id;
+                            }
                         }
                         if(row_pm_id != null && pm_ri_map.containKey(row_pm_id))
                         {
@@ -271,84 +267,50 @@ string handle_bulk_deploy_devices(int customer_id, string deployment_state, stri
                         row_period = row_from_dt.toString("dd MMM yy") + " - " + row_to_dt.toString("dd MMM yy");
                     }
                     
+                    row_billing_mode = null;
+                    row_rate_val = null;
+                    row_disc_val = null;
+                    row_gst_val = null;
+                    row_inv_val = null;
                     if(is_fixed)
                     {
-                        r_rate = rate_str.toDecimal();
-                        r_net = (r_rate - r_disc).round(2);
-                        r_gst = (r_net * 0.05).round(2);
-                        r_inv = (r_net + r_gst).round(2);
-                        insert into Deployments
-                        [
-                            Customer = customer_id
-                            Control_Unit = cu_id_val
-                            Overlay = ov_id_val
-                            Deployment_Start_Date = row_start_dt
-                            Deployment_State = "Rental"
-                            Deployment_Summary = dep_sum
-                            Billing_Mode = "Fixed Monthly"
-                            Rental_Item = row_ri_id
-                            Rental_Rate = r_rate
-                            Discount = r_disc
-                            GST_Amount = r_gst
-                            Invoice_Amount = r_inv
-                            Billing_Day = row_day
-                            Next_Billing_From = row_from_dt
-                            Next_Billing_To = row_to_dt
-                            Next_Billing_Period = row_period
-                            Notes = row_notes
-                        ];
+                        row_billing_mode = "Fixed Monthly";
+                        row_rate_val = rate_str.toDecimal();
+                        row_disc_val = r_disc;
+                        r_net = (row_rate_val - row_disc_val).round(2);
+                        row_gst_val = (r_net * 0.05).round(2);
+                        row_inv_val = (r_net + row_gst_val).round(2);
                     }
                     else if(is_rental)
                     {
-                        ppu_rate_val = null;
+                        row_billing_mode = "Pay Per Use";
                         if(rate_str != "")
                         {
-                            ppu_rate_val = rate_str.toDecimal();
+                            row_rate_val = rate_str.toDecimal();
                         }
-                        insert into Deployments
-                        [
-                            Customer = customer_id
-                            Control_Unit = cu_id_val
-                            Overlay = ov_id_val
-                            Deployment_Start_Date = row_start_dt
-                            Deployment_State = "Rental"
-                            Deployment_Summary = dep_sum
-                            Billing_Mode = "Pay Per Use"
-                            Rental_Item = row_ri_id
-                            Rental_Rate = ppu_rate_val
-                            Discount = r_disc
-                            GST_Amount = null
-                            Invoice_Amount = null
-                            Billing_Day = row_day
-                            Next_Billing_From = row_from_dt
-                            Next_Billing_To = row_to_dt
-                            Next_Billing_Period = row_period
-                            Notes = row_notes
-                        ];
+                        row_disc_val = r_disc;
                     }
-                    else
-                    {
-                        insert into Deployments
-                        [
-                            Customer = customer_id
-                            Control_Unit = cu_id_val
-                            Overlay = ov_id_val
-                            Deployment_Start_Date = row_start_dt
-                            Deployment_State = "Demo"
-                            Deployment_Summary = dep_sum
-                            Billing_Mode = null
-                            Rental_Item = null
-                            Rental_Rate = null
-                            Discount = null
-                            GST_Amount = null
-                            Invoice_Amount = null
-                            Billing_Day = null
-                            Next_Billing_From = null
-                            Next_Billing_To = null
-                            Next_Billing_Period = null
-                            Notes = row_notes
-                        ];
-                    }
+                    
+                    insert into Deployments
+                    [
+                        Customer = customer_id
+                        Control_Unit = cu_id_val
+                        Overlay = ov_id_val
+                        Deployment_Start_Date = row_start_dt
+                        Deployment_State = deployment_state
+                        Deployment_Summary = dep_sum
+                        Billing_Mode = row_billing_mode
+                        Rental_Item = row_ri_id
+                        Rental_Rate = row_rate_val
+                        Discount = row_disc_val
+                        GST_Amount = row_gst_val
+                        Invoice_Amount = row_inv_val
+                        Billing_Day = row_day
+                        Next_Billing_From = row_from_dt
+                        Next_Billing_To = row_to_dt
+                        Next_Billing_Period = row_period
+                        Notes = row_notes
+                    ];
                 }
             }
         }

@@ -67,6 +67,19 @@ if(input.Overlay != null)
                 }
             }
         }
+        if(input.Overlay == target_ov_id && input.Control_Unit != null)
+        {
+            target_cu_id = input.Control_Unit;
+            cu_rec = Devices[ID == target_cu_id];
+            if(cu_rec != null)
+            {
+                pair_res = thisapp.check_device_pairing(cu_rec.Product_Model, ov_dev.Product_Model);
+                if(pair_res.get("compatible") != "true")
+                {
+                    alert "Warning — " + pair_res.get("reason") + " Please also update Control Unit to a compatible model before submitting.";
+                }
+            }
+        }
     }
 }
 

@@ -1,0 +1,162 @@
+// ==============================================================================
+// Module Name  : Extend CAMC (Form Link Name: Extend_CAMC)
+// Script Type  : Stateless Form Workflow (On Load)
+// Trigger Hook : Form Actions -> On Load
+// File Path    : scripts/10_warranty_camc/stateless_extend_camc/1_Extend_CAMC_onload.deluge
+// Fields Used  : [Customer, Select_Control_Units, Select_Overlays, CAMC_Rows,
+//                 Validation, Return_Report]
+// Cross-Forms  : [Devices, Product_Models]
+// Purpose      : Initializes Extend_CAMC, hides Return_Report and Validation,
+//                scopes Customer to owners of Sold devices, validates URL
+//                pre-filled Sold CU/OV IDs (auto-detecting single Customer), and
+//                generates CAMC_Rows continuing seamlessly after Coverage_Valid_Till.
+// Optimization : Single Devices[Device_State == "Sold"] scan builds Customer,
+//                CU, and OV pickers simultaneously.
+// ==============================================================================
+
+hide Return_Report;
+hide Validation;
+
+pre_ids = list();
+if(input.Select_Control_Units != null)
+{
+    for each cid in input.Select_Control_Units
+    {
+        if(cid != null && !pre_ids.contains(cid))
+        {
+            pre_ids.add(cid);
+        }
+    }
+}
+if(input.Select_Overlays != null)
+{
+    for each oid in input.Select_Overlays
+    {
+        if(oid != null && !pre_ids.contains(oid))
+        {
+            pre_ids.add(oid);
+        }
+    }
+}
+
+pre_cust = input.Customer;
+sold_cust_ids = list();
+kept_cus = list();
+kept_ovs = list();
+pre_sold_custs = list();
+
+// 1. Scan Sold devices once to identify eligible Customers and validate URL pre-fills
+all_sold = Devices[Device_State == "Sold"] sort by Serial_Number asc;
+for each s_dev in all_sold
+{
+    if(s_dev.Current_Customer != null && !sold_cust_ids.contains(s_dev.Current_Customer))
+    {
+        sold_cust_ids.add(s_dev.Current_Customer);
+    }
+    if(pre_ids.contains(s_dev.ID))
+    {
+        if(s_dev.Current_Customer != null && !pre_sold_custs.contains(s_dev.Current_Customer))
+        {
+            pre_sold_custs.add(s_dev.Current_Customer);
+        }
+        if(pre_cust == null || s_dev.Current_Customer == pre_cust)
+        {
+            if(s_dev.Device_Type == "Control Unit")
+            {
+                kept_cus.add(s_dev.ID);
+            }
+            else if(s_dev.Device_Type == "Overlay")
+            {
+                kept_ovs.add(s_dev.ID);
+            }
+        }
+    }
+}
+
+if(pre_cust == null && pre_sold_custs.size() == 1)
+{
+    input.Customer = pre_sold_custs.get(0);
+}
+
+if(pre_cust != null && !sold_cust_ids.contains(pre_cust))
+{
+    sold_cust_ids.add(pre_cust);
+}
+
+if(sold_cust_ids.size() > 0)
+{
+    eff_c = input.Customer;
+    clear Customer;
+    Customer:ui.add(sold_cust_ids);
+    if(eff_c != null)
+    {
+        input.Customer = eff_c;
+    }
+}
+
+// 2. Build sorted Sold CU/OV pickers scoped to selected Customer
+cust_scope = input.Customer;
+sold_cu_ids = list();
+sold_ov_ids = list();
+for each s_dev in all_sold
+{
+    if(cust_scope == null || s_dev.Current_Customer == cust_scope || kept_cus.contains(s_dev.ID) || kept_ovs.contains(s_dev.ID))
+    {
+        if(s_dev.Device_Type == "Control Unit")
+        {
+            sold_cu_ids.add(s_dev.ID);
+        }
+        else if(s_dev.Device_Type == "Overlay")
+        {
+            sold_ov_ids.add(s_dev.ID);
+        }
+    }
+}
+
+clear Select_Control_Units;
+if(sold_cu_ids.size() > 0)
+{
+    Select_Control_Units:ui.add(sold_cu_ids);
+}
+if(kept_cus.size() > 0)
+{
+    input.Select_Control_Units = kept_cus;
+}
+else
+{
+    input.Select_Control_Units = list();
+}
+
+clear Select_Overlays;
+if(sold_ov_ids.size() > 0)
+{
+    Select_Overlays:ui.add(sold_ov_ids);
+}
+if(kept_ovs.size() > 0)
+{
+    input.Select_Overlays = kept_ovs;
+}
+else
+{
+    input.Select_Overlays = list();
+}
+
+gen_res = thisapp.generate_extend_camc_rows(input.Select_Control_Units, input.Select_Overlays, input.CAMC_Rows, input.Customer, (pre_ids.size() > 0));
+if(gen_res.containKey("_error") && gen_res.get("_error") != "")
+{
+    alert gen_res.get("_error").toString();
+}
+else
+{
+    input.CAMC_Rows = gen_res.get("rows_text");
+    input.Validation = gen_res.get("preview_text");
+    if(gen_res.get("show_validation") == "true")
+    {
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        hide Validation;
+    }
+}

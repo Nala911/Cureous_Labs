@@ -3,17 +3,17 @@
 // Script Type  : Form Workflow (On Load)
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/05_devices/form_devices/1_Devices_onload.deluge
-// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Mfg_Date, Current_Customer, Current_Office, Bulk_Mode]
-// Cross-Forms  : [Lots, Product_Models, Offices]
+// Fields Used  : [Serial_Number, Device_Type, Product_Model, Lot, Device_Stage, Device_State, Mfg_Date, Current_Customer, Current_Office, Bulk_Mode, Sale_Date, Warranty_End_Date, Coverage_Valid_Till]
+// Cross-Forms  : [Lots, Product_Models, Offices, App_Settings]
 // Purpose      : In Add mode: Enables Serial_Number, Product_Model, Lot, and
 //                Current_Office; auto-selects the latest Lot record ID and
-//                defaults Current_Office to "Bangalore Office"; keeps Device_Type
-//                disabled for visual context; hides lifecycle fields.
+//                defaults Current_Office via get_default_office (App_Settings);
+//                keeps Device_Type disabled for visual context; hides lifecycle fields.
 //                In Edit mode: Locks Serial_Number and Product_Model; leaves Lot
 //                editable for technician reassignment; enables Device_Stage and
 //                dynamically populates only the relevant stages for that hardware
 //                (Control Unit vs Overlay) to allow progressive stage updates.
-// Optimization : Single indexed queries for latest lot & Bangalore Office on Add mode.
+// Optimization : Single indexed queries for latest lot & default office on Add mode.
 // ==============================================================================
 
 if(input.ID == null)
@@ -40,12 +40,13 @@ if(input.ID == null)
         }
     }
     
-    // Auto-fill Current Office to 'Bangalore Office' on Add mode (user can override)
+    // Auto-fill Current Office from App_Settings (DEFAULT_OFFICE) on Add mode (user can override)
     if(input.Current_Office == null)
     {
-        for each def_off in Offices[Office_Name == "Bangalore Office"] range from 1 to 1
+        def_off_res = thisapp.get_default_office();
+        if(def_off_res.get("id") != null)
         {
-            input.Current_Office = def_off.ID;
+            input.Current_Office = def_off_res.get("id");
         }
     }
     
@@ -58,6 +59,9 @@ if(input.ID == null)
     hide Device_Stage;
     hide Device_State;
     hide Mfg_Date;
+    hide Sale_Date;
+    hide Warranty_End_Date;
+    hide Coverage_Valid_Till;
 }
 else
 {
@@ -83,6 +87,21 @@ else
     show Current_Customer;
     show Current_Office;
     show Mfg_Date;
+    if(input.Device_State == "Sold")
+    {
+        disable Sale_Date;
+        disable Warranty_End_Date;
+        disable Coverage_Valid_Till;
+        show Sale_Date;
+        show Warranty_End_Date;
+        show Coverage_Valid_Till;
+    }
+    else
+    {
+        hide Sale_Date;
+        hide Warranty_End_Date;
+        hide Coverage_Valid_Till;
+    }
     
     // 5. Dynamic Stage Progression: Populate stages based on Device Type
     dev_type = input.Device_Type;

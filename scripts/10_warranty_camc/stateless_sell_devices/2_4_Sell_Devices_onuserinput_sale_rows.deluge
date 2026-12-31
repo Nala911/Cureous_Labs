@@ -1,0 +1,47 @@
+// ==============================================================================
+// Module Name  : Sell Devices (Form Link Name: Sell_Devices)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Sale_Rows -> On User Input
+// File Path    : scripts/10_warranty_camc/stateless_sell_devices/2_4_Sell_Devices_onuserinput_sale_rows.deluge
+// Fields Used  : [Customer, Sale_Rows, Validation]
+// Cross-Forms  : [Devices, Deployments, Product_Models]
+// Purpose      : Live-validates user edits in Sale_Rows, shows Validation only
+//                when errors exist, and aligns text ONLY when normalized output
+//                differs (Law 5 Rule 6 self-assignment loop guard).
+// Optimization : Normalized comparison prevents endless Creator AJAX reloads.
+// ==============================================================================
+
+val_res = thisapp.validate_sell_device_rows(input.Sale_Rows, input.Customer);
+if(val_res.containKey("_error") && val_res.get("_error") != "")
+{
+    alert val_res.get("_error").toString();
+}
+else
+{
+    cur_cmp = "";
+    if(input.Sale_Rows != null)
+    {
+        cur_cmp = input.Sale_Rows.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+    }
+    tgt_txt = val_res.get("rows_text");
+    tgt_cmp = "";
+    if(tgt_txt != null)
+    {
+        tgt_cmp = tgt_txt.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+    }
+    if(cur_cmp != tgt_cmp && tgt_cmp != "")
+    {
+        input.Sale_Rows = tgt_txt;
+    }
+    
+    input.Validation = val_res.get("preview_text");
+    if(val_res.get("show_validation") == "true")
+    {
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        hide Validation;
+    }
+}

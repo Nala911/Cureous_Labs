@@ -3,7 +3,7 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_mark_billed/1_Mark_Deployments_Billed_onload.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date, Return_Report]
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Select_All, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date, Manual_Invoice_Ref, Return_Report]
 // Cross-Forms  : [Deployments, Customers, Devices, Rental_Items, Billing_Logs]
 // Purpose      : Hides Return_Report, Validation, and Invoice_Preview by default,
 //                enforces strict 1 Customer + 1 Billing Mode selection, smart-defaults
@@ -142,36 +142,51 @@ if(resolved_cust_id != null && input.Customer != resolved_cust_id)
 // 4. Filter Deployments only when no pre-selected IDs exist (avoids wiping URL selection)
 kept_ids = list();
 is_ready = (resolved_cust_id != null && eff_mode != "");
+auto_showed_upcoming = false;
 
 if(is_ready)
 {
     enable Deployments;
     eligible_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, is_due);
-    if(norm_pre_ids.size() > 0 && is_due)
+    if(is_due)
     {
-        missing_pre = false;
-        for each pid in norm_pre_ids
+        if(norm_pre_ids.size() > 0)
         {
-            if(!eligible_ids.contains(pid))
-            {
-                missing_pre = true;
-            }
-        }
-        if(missing_pre)
-        {
-            all_mode_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, false);
-            found_more = false;
+            missing_pre = false;
             for each pid in norm_pre_ids
             {
-                if(!eligible_ids.contains(pid) && all_mode_ids.contains(pid))
+                if(!eligible_ids.contains(pid))
                 {
-                    found_more = true;
+                    missing_pre = true;
                 }
             }
-            if(found_more)
+            if(missing_pre)
+            {
+                all_mode_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, false);
+                found_more = false;
+                for each pid in norm_pre_ids
+                {
+                    if(!eligible_ids.contains(pid) && all_mode_ids.contains(pid))
+                    {
+                        found_more = true;
+                    }
+                }
+                if(found_more)
+                {
+                    is_due = false;
+                    eligible_ids = all_mode_ids;
+                    auto_showed_upcoming = true;
+                }
+            }
+        }
+        else if(eligible_ids.size() == 0)
+        {
+            all_mode_ids = thisapp.get_pending_deployment_ids(resolved_cust_id, eff_mode, false);
+            if(all_mode_ids.size() > 0)
             {
                 is_due = false;
                 eligible_ids = all_mode_ids;
+                auto_showed_upcoming = true;
             }
         }
     }
@@ -179,12 +194,36 @@ if(is_ready)
     {
         input.Show_Due_Only = is_due;
     }
-    for each pid in norm_pre_ids
+    if(pre_ids.size() == 0 && url_cust_id != null && eligible_ids.size() > 0)
     {
-        if(eligible_ids.contains(pid))
+        kept_ids = eligible_ids;
+        input.Select_All = true;
+    }
+    else
+    {
+        for each pid in norm_pre_ids
         {
-            kept_ids.add(pid);
+            if(eligible_ids.contains(pid))
+            {
+                kept_ids.add(pid);
+            }
         }
+        if(eligible_ids.size() > 0 && kept_ids.size() == eligible_ids.size())
+        {
+            input.Select_All = true;
+        }
+        else
+        {
+            input.Select_All = false;
+        }
+    }
+    if(eligible_ids.size() > 0)
+    {
+        enable Select_All;
+    }
+    else
+    {
+        disable Select_All;
     }
     clear Deployments;
     if(eligible_ids.size() > 0)
@@ -199,6 +238,8 @@ else
     {
         input.Show_Due_Only = is_due;
     }
+    input.Select_All = false;
+    disable Select_All;
     clear Deployments;
     input.Deployments = kept_ids;
     disable Deployments;
@@ -216,21 +257,44 @@ else
     disable Device_Usages;
 }
 
-if(eff_mode == "Fixed Monthly" && kept_ids.size() > 0)
+if(kept_ids.size() > 0)
 {
     enable Billing_Action;
+    show Manual_Invoice_Ref;
+    enable Manual_Invoice_Ref;
 }
 else
 {
     disable Billing_Action;
+    input.Manual_Invoice_Ref = "";
+    hide Manual_Invoice_Ref;
 }
 
 input.Invoice_Preview = "";
 hide Invoice_Preview;
 
+// 6. Inline info banners (zero blocking popup alerts on load)
 if(gen_res.get("show_validation") == "true")
 {
     input.Validation = gen_res.get("validation_html");
+    show Validation;
+    disable Validation;
+}
+else if(cust_ids.size() == 0)
+{
+    input.Validation = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:10px 12px;'><b>All Caught Up:</b> No deployments currently have a pending billing period.</div>";
+    show Validation;
+    disable Validation;
+}
+else if(customer_not_pending)
+{
+    input.Validation = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:10px 12px;'><b>No Pending Cycles:</b> The selected customer currently has no deployments with a pending unbilled period. Select another customer above to continue.</div>";
+    show Validation;
+    disable Validation;
+}
+else if(auto_showed_upcoming)
+{
+    input.Validation = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:10px 12px;'><b>Upcoming Cycles Shown:</b> No cycles are due on or before today, so <b>Show Due Only?</b> was automatically unchecked to display upcoming cycles.</div>";
     show Validation;
     disable Validation;
 }
@@ -238,14 +302,4 @@ else
 {
     input.Validation = "";
     hide Validation;
-}
-
-// 6. Alert only if zero pending customers exist or requested Customer has no pending cycles
-if(cust_ids.size() == 0)
-{
-    alert "No deployments currently have a pending billing period.";
-}
-else if(customer_not_pending)
-{
-    alert "The selected customer currently has no deployments with a pending unbilled period.";
 }

@@ -54,7 +54,107 @@ if(input.Deployment_State == "Closed" && input.Deployment_End_Date == null)
     cancel submit;
 }
 
-// 4. Commercial Billing Mode & Period Validations
+// 4. Hardware Type, Readiness, Custody & Cross-Model Pairing Verification (Single batch query)
+cu_dev = null;
+ov_dev = null;
+sel_dev_ids = list();
+if(input.Control_Unit != null)
+{
+    sel_dev_ids.add(input.Control_Unit);
+}
+if(input.Overlay != null && !sel_dev_ids.contains(input.Overlay))
+{
+    sel_dev_ids.add(input.Overlay);
+}
+
+if(sel_dev_ids.size() > 0)
+{
+    for each dev_rec in Devices[ID in sel_dev_ids]
+    {
+        if(input.Control_Unit != null && dev_rec.ID == input.Control_Unit)
+        {
+            cu_dev = dev_rec;
+        }
+        if(input.Overlay != null && dev_rec.ID == input.Overlay)
+        {
+            ov_dev = dev_rec;
+        }
+    }
+}
+
+if(cu_dev != null)
+{
+    if(cu_dev.Device_Type != "Control Unit")
+    {
+        alert "Invalid Component: Selected Control Unit (" + cu_dev.Serial_Number + ") is an Overlay. Please select a valid Control Unit.";
+        input.Control_Unit = null;
+        cancel submit;
+    }
+    if(input.ID == null)
+    {
+        if(cu_dev.Device_Stage != "6 - Ready Condition")
+        {
+            alert "Deployment Blocked: Control Unit " + cu_dev.Serial_Number + " is at stage '" + cu_dev.Device_Stage + "'. Only '6 - Ready Condition' devices can be deployed.";
+            cancel submit;
+        }
+        if(cu_dev.Device_State != "Available in Stock" && cu_dev.Device_State != "Idle with Customer")
+        {
+            alert "Deployment Blocked: Control Unit " + cu_dev.Serial_Number + " has state '" + cu_dev.Device_State + "'. Only 'Available in Stock' or 'Idle with Customer' devices can be deployed.";
+            cancel submit;
+        }
+        if(cu_dev.Device_State == "Idle with Customer" && cu_dev.Current_Customer != null && cu_dev.Current_Customer != input.Customer)
+        {
+            alert "Custody Mismatch: Control Unit " + cu_dev.Serial_Number + " is 'Idle with Customer' at a different customer site. Transfer custody first or select the matching customer.";
+            cancel submit;
+        }
+    }
+}
+
+if(ov_dev != null)
+{
+    if(ov_dev.Device_Type != "Overlay")
+    {
+        alert "Invalid Component: Selected Overlay (" + ov_dev.Serial_Number + ") is a Control Unit. Please select a valid Overlay mattress.";
+        cancel submit;
+    }
+    if(input.ID == null)
+    {
+        if(ov_dev.Device_Stage != "6 - Ready Condition")
+        {
+            alert "Deployment Blocked: Overlay " + ov_dev.Serial_Number + " is at stage '" + ov_dev.Device_Stage + "'. Only '6 - Ready Condition' devices can be deployed.";
+            cancel submit;
+        }
+        if(ov_dev.Device_State != "Available in Stock" && ov_dev.Device_State != "Idle with Customer")
+        {
+            alert "Deployment Blocked: Overlay " + ov_dev.Serial_Number + " has state '" + ov_dev.Device_State + "'. Only 'Available in Stock' or 'Idle with Customer' devices can be deployed.";
+            cancel submit;
+        }
+        if(ov_dev.Device_State == "Idle with Customer" && ov_dev.Current_Customer != null && ov_dev.Current_Customer != input.Customer)
+        {
+            alert "Custody Mismatch: Overlay " + ov_dev.Serial_Number + " is 'Idle with Customer' at a different customer site. Transfer custody first or select the matching customer.";
+            cancel submit;
+        }
+    }
+}
+
+cu_pm_id = null;
+ov_pm_id = null;
+if(cu_dev != null)
+{
+    cu_pm_id = cu_dev.Product_Model;
+}
+if(ov_dev != null)
+{
+    ov_pm_id = ov_dev.Product_Model;
+}
+pair_res = thisapp.check_device_pairing(cu_pm_id, ov_pm_id);
+if(pair_res.get("compatible") != "true")
+{
+    alert pair_res.get("reason");
+    cancel submit;
+}
+
+// 5. Commercial Billing Mode & Period Validations
 if(input.Deployment_State == "Rental")
 {
     if(input.Billing_Mode == null || input.Billing_Mode == "")
@@ -63,28 +163,10 @@ if(input.Deployment_State == "Rental")
         cancel submit;
     }
     
-    // Auto-resolve hidden Rental_Item from Billing_Mode + Device Product_Model prior to first billing
+    // Auto-resolve hidden Rental_Item from Billing_Mode + effective Product_Model prior to first billing
     if(input.Last_Billed_Period == null || input.Last_Billed_Period == "")
     {
-        pm_id = null;
-        if(input.Control_Unit != null)
-        {
-            cu_id = input.Control_Unit;
-            cu_rec = Devices[ID == cu_id];
-            if(cu_rec != null)
-            {
-                pm_id = cu_rec.Product_Model;
-            }
-        }
-        if(pm_id == null && input.Overlay != null)
-        {
-            ov_id = input.Overlay;
-            ov_rec = Devices[ID == ov_id];
-            if(ov_rec != null)
-            {
-                pm_id = ov_rec.Product_Model;
-            }
-        }
+        pm_id = pair_res.get("effective_pm_id");
         if(pm_id != null)
         {
             cust_type = "";
@@ -240,89 +322,6 @@ else if(input.Deployment_State == "Idle")
         input.Next_Billing_From = null;
         input.Next_Billing_To = null;
         input.Next_Billing_Period = null;
-    }
-}
-
-// 5. Hardware Type Verification & Add-Mode Readiness Parity (Single batch query)
-cu_dev = null;
-ov_dev = null;
-sel_dev_ids = list();
-if(input.Control_Unit != null)
-{
-    sel_dev_ids.add(input.Control_Unit);
-}
-if(input.Overlay != null && !sel_dev_ids.contains(input.Overlay))
-{
-    sel_dev_ids.add(input.Overlay);
-}
-
-if(sel_dev_ids.size() > 0)
-{
-    for each dev_rec in Devices[ID in sel_dev_ids]
-    {
-        if(input.Control_Unit != null && dev_rec.ID == input.Control_Unit)
-        {
-            cu_dev = dev_rec;
-        }
-        if(input.Overlay != null && dev_rec.ID == input.Overlay)
-        {
-            ov_dev = dev_rec;
-        }
-    }
-}
-
-if(cu_dev != null)
-{
-    if(cu_dev.Device_Type != "Control Unit")
-    {
-        alert "Invalid Component: Selected Control Unit (" + cu_dev.Serial_Number + ") is an Overlay. Please select a valid Control Unit.";
-        input.Control_Unit = null;
-        cancel submit;
-    }
-    if(input.ID == null)
-    {
-        if(cu_dev.Device_Stage != "6 - Ready Condition")
-        {
-            alert "Deployment Blocked: Control Unit " + cu_dev.Serial_Number + " is at stage '" + cu_dev.Device_Stage + "'. Only '6 - Ready Condition' devices can be deployed.";
-            cancel submit;
-        }
-        if(cu_dev.Device_State != "Available in Stock" && cu_dev.Device_State != "Idle with Customer")
-        {
-            alert "Deployment Blocked: Control Unit " + cu_dev.Serial_Number + " has state '" + cu_dev.Device_State + "'. Only 'Available in Stock' or 'Idle with Customer' devices can be deployed.";
-            cancel submit;
-        }
-        if(cu_dev.Device_State == "Idle with Customer" && cu_dev.Current_Customer != null && cu_dev.Current_Customer != input.Customer)
-        {
-            alert "Custody Mismatch: Control Unit " + cu_dev.Serial_Number + " is 'Idle with Customer' at a different customer site. Transfer custody first or select the matching customer.";
-            cancel submit;
-        }
-    }
-}
-
-if(ov_dev != null)
-{
-    if(ov_dev.Device_Type != "Overlay")
-    {
-        alert "Invalid Component: Selected Overlay (" + ov_dev.Serial_Number + ") is a Control Unit. Please select a valid Overlay mattress.";
-        cancel submit;
-    }
-    if(input.ID == null)
-    {
-        if(ov_dev.Device_Stage != "6 - Ready Condition")
-        {
-            alert "Deployment Blocked: Overlay " + ov_dev.Serial_Number + " is at stage '" + ov_dev.Device_Stage + "'. Only '6 - Ready Condition' devices can be deployed.";
-            cancel submit;
-        }
-        if(ov_dev.Device_State != "Available in Stock" && ov_dev.Device_State != "Idle with Customer")
-        {
-            alert "Deployment Blocked: Overlay " + ov_dev.Serial_Number + " has state '" + ov_dev.Device_State + "'. Only 'Available in Stock' or 'Idle with Customer' devices can be deployed.";
-            cancel submit;
-        }
-        if(ov_dev.Device_State == "Idle with Customer" && ov_dev.Current_Customer != null && ov_dev.Current_Customer != input.Customer)
-        {
-            alert "Custody Mismatch: Overlay " + ov_dev.Serial_Number + " is 'Idle with Customer' at a different customer site. Transfer custody first or select the matching customer.";
-            cancel submit;
-        }
     }
 }
 

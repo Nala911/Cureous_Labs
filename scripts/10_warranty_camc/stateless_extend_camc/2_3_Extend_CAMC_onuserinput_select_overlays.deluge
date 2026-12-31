@@ -1,0 +1,31 @@
+// ==============================================================================
+// Module Name  : Extend CAMC (Form Link Name: Extend_CAMC)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Select_Overlays -> On User Input
+// File Path    : scripts/10_warranty_camc/stateless_extend_camc/2_3_Extend_CAMC_onuserinput_select_overlays.deluge
+// Fields Used  : [Customer, Select_Control_Units, Select_Overlays, CAMC_Rows, Validation]
+// Cross-Forms  : [Devices, Product_Models]
+// Purpose      : Regenerates CAMC_Rows whenever Sold Overlays change while
+//                preserving existing row edits.
+// Optimization : Delegates batch fetch & validation to generate_extend_camc_rows.
+// ==============================================================================
+
+gen_res = thisapp.generate_extend_camc_rows(input.Select_Control_Units, input.Select_Overlays, input.CAMC_Rows, input.Customer, true);
+if(gen_res.containKey("_error") && gen_res.get("_error") != "")
+{
+    alert gen_res.get("_error").toString();
+}
+else
+{
+    input.CAMC_Rows = gen_res.get("rows_text");
+    input.Validation = gen_res.get("preview_text");
+    if(gen_res.get("show_validation") == "true")
+    {
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        hide Validation;
+    }
+}

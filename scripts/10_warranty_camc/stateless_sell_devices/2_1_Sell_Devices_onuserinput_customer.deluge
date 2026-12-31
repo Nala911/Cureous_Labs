@@ -1,0 +1,139 @@
+// ==============================================================================
+// Module Name  : Sell Devices (Form Link Name: Sell_Devices)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Customer -> On User Input
+// File Path    : scripts/10_warranty_camc/stateless_sell_devices/2_1_Sell_Devices_onuserinput_customer.deluge
+// Fields Used  : [Customer, Select_Control_Units, Select_Overlays, Sale_Rows, Validation]
+// Cross-Forms  : [Devices]
+// Purpose      : Rebuilds sorted CU/OV pickers scoped to Stock + selected
+//                Customer's Idle devices, clears cross-customer Idle mismatches,
+//                and refreshes Sale_Rows validation.
+// Optimization : Single sorted Devices query plus validate_sell_device_rows.
+// ==============================================================================
+
+sel_cust = input.Customer;
+kept_cus = list();
+if(input.Select_Control_Units != null)
+{
+    for each cid in input.Select_Control_Units
+    {
+        if(cid != null)
+        {
+            kept_cus.add(cid);
+        }
+    }
+}
+kept_ovs = list();
+if(input.Select_Overlays != null)
+{
+    for each oid in input.Select_Overlays
+    {
+        if(oid != null)
+        {
+            kept_ovs.add(oid);
+        }
+    }
+}
+
+cu_choices = list();
+ov_choices = list();
+new_kept_cus = list();
+new_kept_ovs = list();
+mismatch_sns = "";
+
+for each r_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
+{
+    is_stock = (r_dev.Device_State == "Available in Stock");
+    is_cust_idle = (sel_cust != null && r_dev.Device_State == "Idle with Customer" && r_dev.Current_Customer == sel_cust);
+    is_sel_match = (is_stock || sel_cust == null || is_cust_idle);
+    
+    if(kept_cus.contains(r_dev.ID))
+    {
+        if(is_sel_match)
+        {
+            new_kept_cus.add(r_dev.ID);
+        }
+        else
+        {
+            if(mismatch_sns != "")
+            {
+                mismatch_sns = mismatch_sns + ", ";
+            }
+            mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+        }
+    }
+    if(kept_ovs.contains(r_dev.ID))
+    {
+        if(is_sel_match)
+        {
+            new_kept_ovs.add(r_dev.ID);
+        }
+        else
+        {
+            if(mismatch_sns != "")
+            {
+                mismatch_sns = mismatch_sns + ", ";
+            }
+            mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+        }
+    }
+    
+    if(is_sel_match)
+    {
+        if(r_dev.Device_Type == "Control Unit")
+        {
+            cu_choices.add(r_dev.ID);
+        }
+        else if(r_dev.Device_Type == "Overlay")
+        {
+            ov_choices.add(r_dev.ID);
+        }
+    }
+}
+
+clear Select_Control_Units;
+if(cu_choices.size() > 0)
+{
+    Select_Control_Units:ui.add(cu_choices);
+}
+input.Select_Control_Units = new_kept_cus;
+
+clear Select_Overlays;
+if(ov_choices.size() > 0)
+{
+    Select_Overlays:ui.add(ov_choices);
+}
+input.Select_Overlays = new_kept_ovs;
+
+if(mismatch_sns != "")
+{
+    alert "Customer Custody Mismatch: Cleared " + mismatch_sns + " because those 'Idle with Customer' units belong to another customer.";
+}
+
+if(mismatch_sns != "")
+{
+    gen_res = thisapp.generate_sell_device_rows(new_kept_cus, new_kept_ovs, input.Sale_Rows, sel_cust, true);
+}
+else
+{
+    gen_res = thisapp.validate_sell_device_rows(input.Sale_Rows, sel_cust);
+}
+
+if(gen_res.containKey("_error") && gen_res.get("_error") != "")
+{
+    alert gen_res.get("_error").toString();
+}
+else
+{
+    input.Sale_Rows = gen_res.get("rows_text");
+    input.Validation = gen_res.get("preview_text");
+    if(gen_res.get("show_validation") == "true")
+    {
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        hide Validation;
+    }
+}

@@ -1,0 +1,31 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On Delete -> Success)
+// Trigger Hook : Deleted -> Form Actions -> On Success
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/7_Warranty_CAMC_ondelete_success.deluge
+// Fields Used  : [Control_Unit, Overlay]
+// Cross-Forms  : [Devices, Warranty_CAMC]
+// Purpose      : Recomputes Devices warranty/CAMC dates (and reverts mistake
+//                sales back to Available in Stock if 0 rows remain) right after
+//                a Warranty_CAMC record is deleted.
+// Optimization : Delegates to single batched recompute_device_warranty pass.
+// ==============================================================================
+
+dev_ids = list();
+if(input.Control_Unit != null)
+{
+    dev_ids.add(input.Control_Unit);
+}
+if(input.Overlay != null && !dev_ids.contains(input.Overlay))
+{
+    dev_ids.add(input.Overlay);
+}
+
+if(dev_ids.size() > 0)
+{
+    sync_err = thisapp.recompute_device_warranty(dev_ids);
+    if(sync_err != "")
+    {
+        info sync_err;
+    }
+}

@@ -1,0 +1,62 @@
+void open_extend_camc(Devices selected_devices)
+{
+    // ==============================================================================
+    // Module Name  : Devices (Report Link Name: All_Devices)
+    // Script Type  : Report Custom Action Function (Namespace: devices_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Extend CAMC
+    // File Path    : scripts/05_devices/report_all_devices/5_5_All_Devices_customaction_open_extend_camc.deluge
+    // Fields Used  : [ID, Device_Type, Device_State, Current_Customer]
+    // Cross-Forms  : [Extend_CAMC]
+    // Purpose      : Collects Sold Control Units and Overlays from All_Devices,
+    //                auto-detects single owner Customer, and launches Extend_CAMC
+    //                in full same-window canvas with Return_Report=All_Devices.
+    // Optimization : Reads directly from selected_devices collection. Zero queries.
+    // ==============================================================================
+    sel_count = 0;
+    try
+    {
+        cu_ids = list();
+        ov_ids = list();
+        sold_custs = list();
+        
+        for each dev in selected_devices
+        {
+            sel_count = sel_count + 1;
+            if(dev.Device_State == "Sold")
+            {
+                if(dev.Device_Type == "Control Unit")
+                {
+                    cu_ids.add(dev.ID);
+                }
+                else if(dev.Device_Type == "Overlay")
+                {
+                    ov_ids.add(dev.ID);
+                }
+                if(dev.Current_Customer != null && !sold_custs.contains(dev.Current_Customer))
+                {
+                    sold_custs.add(dev.Current_Customer);
+                }
+            }
+        }
+        
+        url_params = "Return_Report=All_Devices";
+        if(sold_custs.size() == 1)
+        {
+            url_params = url_params + "&Customer=" + sold_custs.get(0);
+        }
+        if(cu_ids.size() > 0)
+        {
+            url_params = url_params + "&Select_Control_Units=" + cu_ids;
+        }
+        if(ov_ids.size() > 0)
+        {
+            url_params = url_params + "&Select_Overlays=" + ov_ids;
+        }
+        openUrl("#Form:Extend_CAMC?" + url_params, "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_extend_camc", "scripts/05_devices/report_all_devices/5_5_All_Devices_customaction_open_extend_camc.deluge", "All_Devices -> Extend CAMC", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
+        info err_log;
+    }
+}

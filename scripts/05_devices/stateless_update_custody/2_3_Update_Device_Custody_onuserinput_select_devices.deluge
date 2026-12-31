@@ -1,0 +1,47 @@
+// ==============================================================================
+// Module Name  : Update Device Custody (Form Link Name: Update_Device_Custody)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Select_Devices -> On User Input
+// File Path    : scripts/05_devices/stateless_update_custody/2_3_Update_Device_Custody_onuserinput_select_devices.deluge
+// Fields Used  : [Select_Devices, Target_Office, Device_Condition]
+// Cross-Forms  : [Devices]
+// Purpose      : Reveals Device_Condition (defaulting to "Disinfection Needed")
+//                when Target_Office is already selected and Select_Devices
+//                includes at least one "Idle with Customer" unit.
+// Optimization : Single batch query [ID in sel_ids] only when Target_Office is set.
+// ==============================================================================
+
+if(input.Target_Office != null)
+{
+    has_customer_idle = false;
+    sel_ids = input.Select_Devices;
+    if(sel_ids != null && !sel_ids.isEmpty())
+    {
+        for each dev in Devices[ID in sel_ids]
+        {
+            if(dev.Device_State == "Idle with Customer")
+            {
+                has_customer_idle = true;
+            }
+        }
+    }
+    if(has_customer_idle)
+    {
+        show Device_Condition;
+        enable Device_Condition;
+        if(input.Device_Condition == null || input.Device_Condition == "")
+        {
+            input.Device_Condition = "Disinfection Needed";
+        }
+    }
+    else
+    {
+        hide Device_Condition;
+        input.Device_Condition = null;
+    }
+}
+else
+{
+    hide Device_Condition;
+    input.Device_Condition = null;
+}

@@ -3,15 +3,30 @@
 // Script Type  : Form Workflow (On User Input)
 // Trigger Hook : Created or Edited -> Field Actions -> Control_Unit -> On User Input
 // File Path    : scripts/07_deployments/form_deployments/2_1_Deployments_onuserinput_control_unit.deluge
-// Fields Used  : [Customer, Control_Unit]
-// Cross-Forms  : [Devices]
+// Fields Used  : [Customer, Control_Unit, Overlay, Deployment_State,
+//                 Deployment_Start_Date, Billing_Mode, Rental_Item, Rental_Rate,
+//                 Discount, GST_Amount, Invoice_Amount, Billing_Day,
+//                 Next_Billing_From, Next_Billing_To, Next_Billing_Period,
+//                 Last_Billed_Period]
+// Cross-Forms  : [Devices, Customers, Rental_Items]
 // Purpose      : Validates selected hardware is a Control Unit pump. In Add mode,
 //                verifies the pump is in "6 - Ready Condition" and either
 //                "Available in Stock" or "Idle with Customer" (auto-filling or
-//                matching Customer custody). Alerts and clears if invalid.
-// Optimization : Single indexed PK lookup by ID. Executes in <10ms.
+//                matching Customer custody), auto-defaults Billing_Mode if
+//                Customer was auto-filled, and resolves Rental_Item, Rental_Rate,
+//                GST_Amount, and Invoice_Amount immediately.
+// Optimization : Minimal indexed PK lookups; skips Rental_Items query when
+//                Rental_Rate is already customized. Executes in <15ms.
 // ==============================================================================
 
+ov_rec = null;
+if(input.Overlay != null)
+{
+    target_ov_id = input.Overlay;
+    ov_rec = Devices[ID == target_ov_id];
+}
+
+cu_dev = null;
 if(input.Control_Unit != null)
 {
     // Pre-assign variable for Criteria Bracket Integrity (Law 1)
@@ -25,36 +40,213 @@ if(input.Control_Unit != null)
         {
             alert "Invalid Selection: The selected asset (" + cu_dev.Serial_Number + ") is an Overlay, not a Control Unit. Please select a valid Control Unit.";
             input.Control_Unit = null;
+            cu_dev = null;
         }
-        else
+        else if(ov_rec != null)
+        {
+            // 1.5 Verify cross-model CU + OV compatibility
+            pair_res = thisapp.check_device_pairing(cu_dev.Product_Model, ov_rec.Product_Model);
+            if(pair_res.get("compatible") != "true")
+            {
+                alert pair_res.get("reason") + " Please select a matching Control Unit or clear Overlay first.";
+                input.Control_Unit = null;
+                cu_dev = null;
+            }
+        }
+        if(cu_dev != null && input.ID == null)
         {
             // 2. In Add mode, enforce readiness, availability & custody gate
-            if(input.ID == null)
+            if(cu_dev.Device_Stage != "6 - Ready Condition")
             {
-                if(cu_dev.Device_Stage != "6 - Ready Condition")
+                alert "Not Ready for Deployment: Control Unit " + cu_dev.Serial_Number + " is currently at stage '" + cu_dev.Device_Stage + "' (requires '6 - Ready Condition').";
+                input.Control_Unit = null;
+                cu_dev = null;
+            }
+            else if(cu_dev.Device_State != "Available in Stock" && cu_dev.Device_State != "Idle with Customer")
+            {
+                alert "Device Unavailable: Control Unit " + cu_dev.Serial_Number + " is currently '" + cu_dev.Device_State + "' (requires 'Available in Stock' or 'Idle with Customer').";
+                input.Control_Unit = null;
+                cu_dev = null;
+            }
+            else if(cu_dev.Device_State == "Idle with Customer" && cu_dev.Current_Customer != null)
+            {
+                sel_cust = input.Customer;
+                dev_cust = cu_dev.Current_Customer;
+                if(sel_cust == null)
                 {
-                    alert "Not Ready for Deployment: Control Unit " + cu_dev.Serial_Number + " is currently at stage '" + cu_dev.Device_Stage + "' (requires '6 - Ready Condition').";
+                    input.Customer = dev_cust;
+                }
+                else if(dev_cust != sel_cust)
+                {
+                    alert "Custody Mismatch: Control Unit " + cu_dev.Serial_Number + " is currently 'Idle with Customer' at a different customer site. Select the matching customer or transfer custody first.";
                     input.Control_Unit = null;
+                    cu_dev = null;
                 }
-                else if(cu_dev.Device_State != "Available in Stock" && cu_dev.Device_State != "Idle with Customer")
+            }
+        }
+    }
+}
+
+// 3. Resolve Billing_Mode (if Customer was auto-filled), Rental_Item, Rate & GST
+has_billed = (input.Last_Billed_Period != null && input.Last_Billed_Period != "");
+if(!has_billed && input.Deployment_State == "Rental")
+{
+    cust_type = "";
+    if(input.Customer != null)
+    {
+        c_id = input.Customer;
+        c_rec = Customers[ID == c_id];
+        if(c_rec != null && c_rec.Customer_Type != null)
+        {
+            cust_type = c_rec.Customer_Type;
+            if(input.ID == null && (input.Billing_Mode == null || input.Billing_Mode == ""))
+            {
+                auto_mode = "";
+                if(cust_type == "Business")
                 {
-                    alert "Device Unavailable: Control Unit " + cu_dev.Serial_Number + " is currently '" + cu_dev.Device_State + "' (requires 'Available in Stock' or 'Idle with Customer').";
-                    input.Control_Unit = null;
+                    auto_mode = "Pay Per Use";
                 }
-                else if(cu_dev.Device_State == "Idle with Customer" && cu_dev.Current_Customer != null)
+                else if(cust_type == "Individual")
                 {
-                    sel_cust = input.Customer;
-                    dev_cust = cu_dev.Current_Customer;
-                    if(sel_cust == null)
+                    auto_mode = "Fixed Monthly";
+                }
+                if(auto_mode != "")
+                {
+                    input.Billing_Mode = auto_mode;
+                    show Rental_Rate;
+                    enable Rental_Rate;
+                    show Discount;
+                    enable Discount;
+                    if(input.Discount == null)
                     {
-                        input.Customer = dev_cust;
+                        input.Discount = 0.00;
                     }
-                    else if(dev_cust != sel_cust)
+                    if(auto_mode == "Fixed Monthly")
                     {
-                        alert "Custody Mismatch: Control Unit " + cu_dev.Serial_Number + " is currently 'Idle with Customer' at a different customer site. Select the matching customer or transfer custody first.";
-                        input.Control_Unit = null;
+                        show GST_Amount;
+                        show Invoice_Amount;
+                        if(input.Deployment_Start_Date != null)
+                        {
+                            input.Next_Billing_From = input.Deployment_Start_Date;
+                        }
+                        else
+                        {
+                            input.Next_Billing_From = zoho.currentdate;
+                        }
+                    }
+                    else
+                    {
+                        hide GST_Amount;
+                        hide Invoice_Amount;
+                        input.GST_Amount = null;
+                        input.Invoice_Amount = null;
+                        input.Next_Billing_From = zoho.currentdate;
+                    }
+                    show Next_Billing_From;
+                    enable Next_Billing_From;
+                    show Next_Billing_To;
+                    enable Next_Billing_To;
+                    hide Next_Billing_Period;
+                    if(input.Next_Billing_From != null)
+                    {
+                        anchor_day = input.Next_Billing_From.getDay();
+                        cycle = thisapp.compute_billing_period(input.Next_Billing_From, auto_mode, anchor_day);
+                        if(cycle.containKey("_error"))
+                        {
+                            alert cycle.get("_error");
+                        }
+                        else if(cycle.containKey("label"))
+                        {
+                            input.Billing_Day = anchor_day;
+                            input.Next_Billing_To = cycle.get("to");
+                            input.Next_Billing_Period = cycle.get("label");
+                        }
                     }
                 }
+            }
+        }
+    }
+    
+    if(input.Billing_Mode != null && input.Billing_Mode != "")
+    {
+        cu_pm_id = null;
+        ov_pm_id = null;
+        if(cu_dev != null)
+        {
+            cu_pm_id = cu_dev.Product_Model;
+        }
+        if(ov_rec != null)
+        {
+            ov_pm_id = ov_rec.Product_Model;
+        }
+        pair_eff = thisapp.check_device_pairing(cu_pm_id, ov_pm_id);
+        pm_id = pair_eff.get("effective_pm_id");
+        
+        old_ri_id = input.Rental_Item;
+        new_ri_id = null;
+        new_rate = null;
+        
+        if(pm_id != null)
+        {
+            ri_res = thisapp.resolve_rental_item(input.Billing_Mode, pm_id, cust_type);
+            if(ri_res.containKey("_error"))
+            {
+                alert ri_res.get("_error");
+            }
+            else if(ri_res.containKey("id"))
+            {
+                new_ri_id = ri_res.get("id");
+                new_rate = ri_res.get("rate");
+            }
+        }
+        
+        input.Rental_Item = new_ri_id;
+        
+        // Auto-fill rate when blank, or update if rate still matched previous item's default
+        should_update_rate = (input.Rental_Rate == null);
+        if(!should_update_rate && old_ri_id != null && old_ri_id != new_ri_id)
+        {
+            old_ri = Rental_Items[ID == old_ri_id];
+            if(old_ri != null && old_ri.Rate != null && old_ri.Rate == input.Rental_Rate)
+            {
+                should_update_rate = true;
+            }
+        }
+        
+        if(should_update_rate)
+        {
+            if(new_rate != null && new_rate > 0)
+            {
+                input.Rental_Rate = new_rate;
+            }
+            else if(new_ri_id == null)
+            {
+                input.Rental_Rate = null;
+            }
+        }
+        
+        if(input.Billing_Mode == "Fixed Monthly")
+        {
+            if(input.Rental_Rate != null)
+            {
+                disc_val = 0.0;
+                if(input.Discount != null)
+                {
+                    disc_val = input.Discount;
+                }
+                taxable_val = input.Rental_Rate - disc_val;
+                if(taxable_val < 0)
+                {
+                    taxable_val = 0.0;
+                }
+                gst_val = (taxable_val * 0.05).round(2);
+                input.GST_Amount = gst_val;
+                input.Invoice_Amount = (taxable_val + gst_val).round(2);
+            }
+            else
+            {
+                input.GST_Amount = null;
+                input.Invoice_Amount = null;
             }
         }
     }

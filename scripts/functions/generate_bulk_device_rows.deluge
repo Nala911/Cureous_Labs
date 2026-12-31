@@ -7,11 +7,11 @@ map generate_bulk_device_rows(string raw_serials)
     //                and handle_bulk_create_devices fallback
     // File Path    : scripts/functions/generate_bulk_device_rows.deluge
     // Fields Used  : [Lot_ID, Office_Name, Product_Model_Name, Serial_Prefix]
-    // Cross-Forms  : [Devices, Lots, Product_Models, Offices, Bulk_Create_Devices]
+    // Cross-Forms  : [Devices, Lots, Product_Models, Offices, App_Settings, Bulk_Create_Devices]
     // Purpose      : Parses pasted serial numbers (newlines, spaces, commas, tabs,
     //                semicolons), resolves Product_Model via O(1) Serial_Prefix map,
     //                auto-fills editable Device_Rows with latest Lot, Stage 0, and
-    //                default 'Bangalore Office', validates once via
+    //                default office via get_default_office, validates once via
     //                validate_bulk_device_rows, and forwards validation payload.
     // Optimization : Inline O(1) prefix matching avoids loop function calls (respects
     //                75-call limit); forwards val_res so Submit never re-validates.
@@ -34,9 +34,10 @@ map generate_bulk_device_rows(string raw_serials)
         }
         
         default_office = "";
-        for each def_off in Offices[Office_Name == "Bangalore Office"] range from 1 to 1
+        def_off_res = thisapp.get_default_office();
+        if(def_off_res.get("name") != null)
         {
-            default_office = def_off.Office_Name;
+            default_office = def_off_res.get("name").toString();
         }
         
         prefix_map = map();

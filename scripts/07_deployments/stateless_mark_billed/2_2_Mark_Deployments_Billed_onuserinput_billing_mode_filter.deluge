@@ -3,7 +3,7 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Mode_Filter -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_2_Mark_Deployments_Billed_onuserinput_billing_mode_filter.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Select_All, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date, Manual_Invoice_Ref]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
 // Purpose      : Reloads Deployments strictly matching (Customer + Billing Mode),
 //                switches Device_Usages between Fixed Monthly (7-col) and Pay Per Use
@@ -41,18 +41,33 @@ if(input.Customer != null && eff_mode != "")
     if(eligible_ids.size() > 0)
     {
         Deployments:ui.add(eligible_ids);
+        enable Select_All;
     }
-    for each sid in sel_list
+    else
     {
-        if(eligible_ids.contains(sid))
+        input.Select_All = false;
+        disable Select_All;
+    }
+    if(input.Select_All == true && eligible_ids.size() > 0)
+    {
+        kept_ids = eligible_ids;
+    }
+    else
+    {
+        for each sid in sel_list
         {
-            kept_ids.add(sid);
+            if(eligible_ids.contains(sid))
+            {
+                kept_ids.add(sid);
+            }
         }
     }
     input.Deployments = kept_ids;
 }
 else
 {
+    input.Select_All = false;
+    disable Select_All;
     clear Deployments;
     input.Deployments = kept_ids;
     disable Deployments;
@@ -89,9 +104,13 @@ else
     disable Device_Usages;
 }
 
-if(eff_mode == "Fixed Monthly" && kept_ids.size() > 0)
+if(kept_ids.size() > 0)
 {
     enable Billing_Action;
+    if(eff_mode == "Pay Per Use" && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))
+    {
+        input.Billing_Action = "Mark as Billed";
+    }
 }
 else
 {
@@ -100,6 +119,31 @@ else
         input.Billing_Action = "Mark as Billed";
     }
     disable Billing_Action;
+}
+
+if(input.Billing_Action == "Waive / Clear Pending")
+{
+    hide Invoice_Date;
+}
+else
+{
+    show Invoice_Date;
+    enable Invoice_Date;
+    if(input.Invoice_Date == null)
+    {
+        input.Invoice_Date = zoho.currentdate;
+    }
+}
+
+if(kept_ids.size() > 0 && input.Billing_Action == "Mark as Billed")
+{
+    show Manual_Invoice_Ref;
+    enable Manual_Invoice_Ref;
+}
+else
+{
+    input.Manual_Invoice_Ref = "";
+    hide Manual_Invoice_Ref;
 }
 
 if(eff_mode == "Fixed Monthly" && kept_ids.size() > 0 && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))

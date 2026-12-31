@@ -1,15 +1,17 @@
-string handle_update_device_custody(list select_devices, int target_office, int target_customer)
+string handle_update_device_custody(list select_devices, int target_office, int target_customer, string device_condition)
 {
     // ==============================================================================
     // Module Name  : Update Device Custody (Action Handler Function)
     // Script Type  : Standalone Deluge Function (Namespace: Default)
     // Trigger Hook : Called by Update_Device_Custody -> Submit -> On Click
     // File Path    : scripts/functions/handle_update_device_custody.deluge
-    // Fields Used  : [Select_Devices, Target_Office, Target_Customer]
+    // Fields Used  : [Select_Devices, Target_Office, Target_Customer, Device_Condition]
     // Cross-Forms  : [Devices, Deployments]
     // Purpose      : Validates selected devices and mutual-exclusion destination,
-    //                blocks active deployments and non-ready customer transfers, and
-    //                batch-updates Devices custody & Device_State inside try-catch.
+    //                blocks active deployments and non-ready customer transfers,
+    //                enforces Device_Condition when returning "Idle with Customer"
+    //                devices to Target_Office, and batch-updates Devices custody,
+    //                Device_Stage (for customer returns), Mfg_Date, & Device_State.
     // Optimization : Two batch queries ([ID in dev_ids] and open Deployments check)
     //                prevent statement exhaustion even on 100+ selected devices.
     // ==============================================================================
@@ -39,7 +41,9 @@ string handle_update_device_custody(list select_devices, int target_office, int 
             {
                 is_customer_transfer = (target_customer != null);
                 active_blocked = "";
+                sold_blocked = "";
                 not_ready_blocked = "";
+                has_customer_idle = false;
                 
                 open_deps = Deployments[(Control_Unit in select_devices || Overlay in select_devices) && Deployment_State != "Closed"];
                 open_dep_dev_ids = list();
@@ -66,7 +70,19 @@ string handle_update_device_custody(list select_devices, int target_office, int 
                 for each dev_check in selected_devs
                 {
                     chk_id = dev_check.ID;
-                    if(dev_check.Device_State == "Rentally Active" || dev_check.Device_State == "Active in Demo" || open_dep_dev_ids.contains(chk_id))
+                    if(dev_check.Device_State == "Idle with Customer")
+                    {
+                        has_customer_idle = true;
+                    }
+                    if(dev_check.Device_State == "Sold")
+                    {
+                        if(sold_blocked != "")
+                        {
+                            sold_blocked = sold_blocked + ", ";
+                        }
+                        sold_blocked = sold_blocked + dev_check.Serial_Number;
+                    }
+                    else if(dev_check.Device_State == "Rentally Active" || dev_check.Device_State == "Active in Demo" || open_dep_dev_ids.contains(chk_id))
                     {
                         if(active_blocked != "")
                         {
@@ -84,7 +100,17 @@ string handle_update_device_custody(list select_devices, int target_office, int 
                     }
                 }
                 
-                if(active_blocked != "")
+                eff_condition = "";
+                if(device_condition != null)
+                {
+                    eff_condition = device_condition.trim();
+                }
+                
+                if(sold_blocked != "")
+                {
+                    err_msg = "Update Custody Blocked:\n\nDevice(s) currently marked 'Sold': " + sold_blocked + ".\nSold customer devices cannot be moved to rental stock or reassigned here.";
+                }
+                else if(active_blocked != "")
                 {
                     err_msg = "Update Custody Blocked:\n\nDevice(s) currently linked to an active deployment: " + active_blocked + ".\nPlease use Close Deployments or Swap Devices first.";
                 }
@@ -92,12 +118,24 @@ string handle_update_device_custody(list select_devices, int target_office, int 
                 {
                     err_msg = "Customer Transfer Blocked:\n\nDevice(s) not at '6 - Ready Condition': " + not_ready_blocked + ".";
                 }
+                else if(!is_customer_transfer && has_customer_idle && eff_condition == "")
+                {
+                    err_msg = "Please select a Device Condition for the returning 'Idle with Customer' device(s).";
+                }
                 else
                 {
                     if(!is_customer_transfer)
                     {
                         for each dev in selected_devs
                         {
+                            if(dev.Device_State == "Idle with Customer")
+                            {
+                                dev.Device_Stage = eff_condition;
+                                if(eff_condition == "6 - Ready Condition" && dev.Mfg_Date == null)
+                                {
+                                    dev.Mfg_Date = zoho.currentdate;
+                                }
+                            }
                             dev.Current_Office = target_office;
                             dev.Current_Customer = null;
                             dev.Device_State = "Available in Stock";
@@ -118,7 +156,7 @@ string handle_update_device_custody(list select_devices, int target_office, int 
     }
     catch (e)
     {
-        ctx = "Select_Devices=" + select_devices + " | Target_Office=" + target_office + " | Target_Customer=" + target_customer;
+        ctx = "Select_Devices=" + select_devices + " | Target_Office=" + target_office + " | Target_Customer=" + target_customer + " | Device_Condition=" + device_condition;
         err_msg = thisapp.format_error_log("handle_update_device_custody", "scripts/functions/handle_update_device_custody.deluge", "Update_Device_Custody -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
     }
     return err_msg;

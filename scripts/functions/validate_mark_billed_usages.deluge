@@ -88,10 +88,34 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
         ri_ids = list();
         seen_custs = list();
         seen_modes = list();
+        missing_ri_deps = list();
+        all_chain_ids = list();
+        chain_frontier = list();
+        anc_to_roots = map();
         
         for each dep in Deployments[ID in clean_dep_ids] sort by Next_Billing_From asc
         {
             dep_order.add(dep.ID);
+            all_chain_ids.add(dep.ID);
+            if(dep.Previous_Deployment != null)
+            {
+                prev_id = dep.Previous_Deployment;
+                if(!all_chain_ids.contains(prev_id))
+                {
+                    all_chain_ids.add(prev_id);
+                    chain_frontier.add(prev_id);
+                }
+                root_list = list();
+                if(anc_to_roots.containKey(prev_id))
+                {
+                    root_list = anc_to_roots.get(prev_id);
+                }
+                if(!root_list.contains(dep.ID))
+                {
+                    root_list.add(dep.ID);
+                }
+                anc_to_roots.put(prev_id, root_list);
+            }
             dep_cust.put(dep.ID, dep.Customer);
             if(dep.Customer != null && !seen_custs.contains(dep.Customer))
             {
@@ -144,6 +168,10 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                     ri_ids.add(dep.Rental_Item);
                 }
             }
+            else
+            {
+                missing_ri_deps.add(dep.ID);
+            }
         }
         
         if(dep_order.size() == 0)
@@ -157,7 +185,50 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
             eff_mode = seen_modes.get(0);
         }
         
+        // Walk up Previous_Deployment chains (up to 10 hops) for complete Billing_Logs overlap protection
+        hop_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        for each hop_no in hop_slots
+        {
+            if(chain_frontier.isEmpty())
+            {
+                break;
+            }
+            next_frontier = list();
+            for each anc_dep in Deployments[ID in chain_frontier]
+            {
+                if(anc_dep.Previous_Deployment != null)
+                {
+                    gp_id = anc_dep.Previous_Deployment;
+                    anc_roots = list();
+                    if(anc_to_roots.containKey(anc_dep.ID))
+                    {
+                        anc_roots = anc_to_roots.get(anc_dep.ID);
+                    }
+                    gp_roots = list();
+                    if(anc_to_roots.containKey(gp_id))
+                    {
+                        gp_roots = anc_to_roots.get(gp_id);
+                    }
+                    for each r_dep_id in anc_roots
+                    {
+                        if(!gp_roots.contains(r_dep_id))
+                        {
+                            gp_roots.add(r_dep_id);
+                        }
+                    }
+                    anc_to_roots.put(gp_id, gp_roots);
+                    if(!all_chain_ids.contains(gp_id))
+                    {
+                        all_chain_ids.add(gp_id);
+                        next_frontier.add(gp_id);
+                    }
+                }
+            }
+            chain_frontier = next_frontier;
+        }
+        
         dev_sn_map = map();
+        dev_pm_map = map();
         if(dev_ids.size() > 0)
         {
             for each d_rec in Devices[ID in dev_ids]
@@ -166,12 +237,68 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                 {
                     dev_sn_map.put(d_rec.ID, d_rec.Serial_Number.trim());
                 }
+                if(d_rec.Product_Model != null)
+                {
+                    dev_pm_map.put(d_rec.ID, d_rec.Product_Model);
+                }
+            }
+        }
+        
+        // Auto-heal missing Rental_Item on legacy/swapped deployments instead of blocking Finance
+        if(missing_ri_deps.size() > 0 && (eff_mode == "Fixed Monthly" || eff_mode == "Pay Per Use"))
+        {
+            heal_cust_type = "";
+            if(seen_custs.size() == 1)
+            {
+                heal_c_id = seen_custs.get(0);
+                heal_c_rec = Customers[ID == heal_c_id];
+                if(heal_c_rec != null && heal_c_rec.Customer_Type != null)
+                {
+                    heal_cust_type = heal_c_rec.Customer_Type.trim();
+                }
+            }
+            for each m_dep_id in missing_ri_deps
+            {
+                m_cu_pm = null;
+                m_ov_pm = null;
+                if(dep_cu_id.containKey(m_dep_id))
+                {
+                    m_cu_id = dep_cu_id.get(m_dep_id);
+                    if(dev_pm_map.containKey(m_cu_id))
+                    {
+                        m_cu_pm = dev_pm_map.get(m_cu_id);
+                    }
+                }
+                if(dep_ov_id.containKey(m_dep_id))
+                {
+                    m_ov_id = dep_ov_id.get(m_dep_id);
+                    if(dev_pm_map.containKey(m_ov_id))
+                    {
+                        m_ov_pm = dev_pm_map.get(m_ov_id);
+                    }
+                }
+                m_pair = thisapp.check_device_pairing(m_cu_pm, m_ov_pm);
+                m_eff_pm = m_pair.get("effective_pm_id");
+                if(m_eff_pm != null)
+                {
+                    m_ri_res = thisapp.resolve_rental_item(eff_mode, m_eff_pm, heal_cust_type);
+                    if(m_ri_res.containKey("id"))
+                    {
+                        healed_ri_id = m_ri_res.get("id");
+                        dep_ri_id.put(m_dep_id, healed_ri_id);
+                        if(!ri_ids.contains(healed_ri_id))
+                        {
+                            ri_ids.add(healed_ri_id);
+                        }
+                    }
+                }
             }
         }
         
         ri_name_map = map();
         ri_desc_map = map();
         ri_hsn_map = map();
+        ri_books_id_map = map();
         if(ri_ids.size() > 0)
         {
             for each ri_rec in Rental_Items[ID in ri_ids]
@@ -194,27 +321,46 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                     r_hsn = ri_rec.HSN_SAC.trim();
                 }
                 ri_hsn_map.put(ri_rec.ID, r_hsn);
+                r_bk = "";
+                if(ri_rec.Rental_Item_ID != null)
+                {
+                    r_bk = ri_rec.Rental_Item_ID.trim();
+                }
+                ri_books_id_map.put(ri_rec.ID, r_bk);
             }
         }
         
-        // 2. Pre-fetch Billing_Logs for selected deployments into parallel scalar lists
+        // 2. Pre-fetch Billing_Logs for selected deployments & their swap ancestors
         log_dep_list = list();
         log_from_list = list();
         log_to_list = list();
         log_lbl_list = list();
-        for each b_log in Billing_Logs[Deployment in dep_order]
+        for each b_log in Billing_Logs[Deployment in all_chain_ids]
         {
             if(b_log.Deployment != null && b_log.Period_Start != null && b_log.Period_End != null)
             {
-                log_dep_list.add(b_log.Deployment);
-                log_from_list.add(b_log.Period_Start);
-                log_to_list.add(b_log.Period_End);
                 l_lbl = b_log.Period_Start.toString("dd MMM yy") + " - " + b_log.Period_End.toString("dd MMM yy");
                 if(b_log.Billing_Period != null && b_log.Billing_Period.trim() != "")
                 {
                     l_lbl = b_log.Billing_Period.trim();
                 }
-                log_lbl_list.add(l_lbl);
+                if(dep_order.contains(b_log.Deployment))
+                {
+                    log_dep_list.add(b_log.Deployment);
+                    log_from_list.add(b_log.Period_Start);
+                    log_to_list.add(b_log.Period_End);
+                    log_lbl_list.add(l_lbl);
+                }
+                if(anc_to_roots.containKey(b_log.Deployment))
+                {
+                    for each target_root_id in anc_to_roots.get(b_log.Deployment)
+                    {
+                        log_dep_list.add(target_root_id);
+                        log_from_list.add(b_log.Period_Start);
+                        log_to_list.add(b_log.Period_End);
+                        log_lbl_list.add(l_lbl + " [Prior Swap]");
+                    }
+                }
             }
         }
         
@@ -298,7 +444,7 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
         }
         if(eff_mode == "Pay Per Use" && (eff_action == "Dry Run" || eff_action == "Create Draft Invoice"))
         {
-            errors.add("Pay Per Use invoicing is deferred. Set Billing Action to 'Mark as Billed'.");
+            errors.add("Pay Per Use invoicing is deferred. Set Billing Action to 'Mark as Billed' or 'Waive / Clear Pending'.");
         }
         
         // Month lookup for safe date parsing without throwing uncaught format errors
@@ -434,6 +580,24 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                                 {
                                     errors.add("Row " + row_num + " ('" + c_dev + "'): Demo deployments cannot be billed.");
                                     row_ok = false;
+                                }
+                                if(eff_action == "Waive / Clear Pending" && dep_state.get(matched_dep_id) == "Rental")
+                                {
+                                    errors.add("Row " + row_num + " ('" + c_dev + "'): Cannot waive an active 'Rental' deployment. Close it via Close Deployments first, or use 'Mark as Billed'.");
+                                    row_ok = false;
+                                }
+                                if(eff_mode == "Fixed Monthly" && (eff_action == "Dry Run" || eff_action == "Create Draft Invoice"))
+                                {
+                                    chk_ri_id = null;
+                                    if(dep_ri_id.containKey(matched_dep_id))
+                                    {
+                                        chk_ri_id = dep_ri_id.get(matched_dep_id);
+                                    }
+                                    if(chk_ri_id == null || !ri_books_id_map.containKey(chk_ri_id) || ri_books_id_map.get(chk_ri_id) == "")
+                                    {
+                                        errors.add("Row " + row_num + " ('" + c_dev + "'): Missing Zoho Books Rental Item. Open this Deployment and save it to auto-resolve Rental_Item before Dry Run / Draft Invoice.");
+                                        row_ok = false;
+                                    }
                                 }
                             }
                         }
@@ -622,7 +786,7 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                             else
                             {
                                 rate_dec = c_rate.toDecimal().round(2);
-                                if(rate_dec <= 0)
+                                if(rate_dec < 0 || (rate_dec == 0 && eff_action != "Waive / Clear Pending"))
                                 {
                                     errors.add("Row " + row_num + " ('" + c_dev + "'): Rental Rate must be greater than 0.");
                                     row_ok = false;
@@ -836,8 +1000,20 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                         if(c_rec.Billing_Address != null)
                         {
                             c_addr = c_rec.Billing_Address.trim();
+                        }
+                        pos_up = "";
+                        if(c_rec.Place_of_Supply != null)
+                        {
+                            pos_up = c_rec.Place_of_Supply.trim().toUpperCase();
+                        }
+                        if(pos_up != "")
+                        {
+                            is_intra_state = (pos_up == "KA" || pos_up == "KARNATAKA" || pos_up == "29");
+                        }
+                        else if(c_addr != "")
+                        {
                             addr_up = c_addr.toUpperCase();
-                            if(addr_up != "" && !addr_up.contains("GSTIN: 29") && !addr_up.contains("KARNATAKA") && !addr_up.contains("BENGALURU") && !addr_up.contains("BANGALORE"))
+                            if(!addr_up.contains("GSTIN: 29") && !addr_up.contains("KARNATAKA") && !addr_up.contains("BENGALURU") && !addr_up.contains("BANGALORE"))
                             {
                                 is_intra_state = false;
                             }
@@ -863,8 +1039,13 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                 grp_devs = map();
                 grp_notes = map();
                 
+                sum_row_gst = 0.0;
                 for each pr in parsed_rows
                 {
+                    if(pr.get("gst") != null)
+                    {
+                        sum_row_gst = (sum_row_gst + pr.get("gst")).round(2);
+                    }
                     g_ri = pr.get("ri_id");
                     g_ri_s = "0";
                     if(g_ri != null)
@@ -1014,7 +1195,13 @@ map validate_mark_billed_usages(list deployment_ids, string usages_text, int cus
                 p_html = p_html + "<tr><td style='padding:3px 0;color:#475569;'>Taxable Subtotal</td><td style='padding:3px 0;text-align:right;'>Rs. " + sum_taxable + "</td></tr>";
                 p_html = p_html + tax_html;
                 p_html = p_html + "<tr style='border-top:2px solid #0f172a;font-weight:700;font-size:13px;'><td style='padding:6px 0;'>Total</td><td style='padding:6px 0;text-align:right;'>Rs. " + grand_tot + "</td></tr>";
-                p_html = p_html + "</table></div>";
+                p_html = p_html + "</table>";
+                if(sum_row_gst != total_tax)
+                {
+                    gst_diff = (total_tax - sum_row_gst).round(2);
+                    p_html = p_html + "<div style='font-size:11px;color:#64748b;margin-top:6px;text-align:right;'>Note: Grouped invoice GST (Rs. " + total_tax + ") differs by Rs. " + gst_diff + " from sum of individual row GST (Rs. " + sum_row_gst + ") due to 2.5% CGST + 2.5% SGST rounding.</div>";
+                }
+                p_html = p_html + "</div>";
                 
                 result.put("invoice_preview_html", p_html);
                 result.put("dry_run_summary", "Dry Run Passed (No records modified):\n\nCustomer: " + c_name + "\nMode: Fixed Monthly\nInvoice Lines: " + grp_order.size() + " (" + parsed_rows.size() + " deployment(s))\nDiscount: Rs. " + sum_disc + "\nTaxable Subtotal: Rs. " + sum_taxable + "\nGST: Rs. " + total_tax + "\nGrand Total: Rs. " + grand_tot);

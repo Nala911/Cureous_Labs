@@ -1,0 +1,19 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created or Edited -> Field Actions -> Start_Date -> On User Input
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/2_6_Warranty_CAMC_onuserinput_start_date.deluge
+// Fields Used  : [Start_Date, Duration_Years, End_Date]
+// Cross-Forms  : None
+// Purpose      : Recomputes End_Date cleanly whenever Start_Date is modified.
+// Optimization : Pure in-memory date calculation. Zero DB queries.
+// ==============================================================================
+
+if(input.Start_Date != null && input.Duration_Years != null && input.Duration_Years > 0)
+{
+    tot_m = (input.Duration_Years * 12).round(0).toLong();
+    if(tot_m > 0)
+    {
+        input.End_Date = input.Start_Date.addMonth(tot_m).subDay(1);
+    }
+}

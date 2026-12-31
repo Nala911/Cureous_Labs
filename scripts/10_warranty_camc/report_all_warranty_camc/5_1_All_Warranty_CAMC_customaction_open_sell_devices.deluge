@@ -1,0 +1,40 @@
+void open_sell_devices_from_ledger(Warranty_CAMC selected_records)
+{
+    // ==============================================================================
+    // Module Name  : Warranty & CAMC (Report Link Name: All_Warranty_CAMC)
+    // Script Type  : Report Custom Action Function (Namespace: warranty_camc_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Sell Devices
+    // File Path    : scripts/10_warranty_camc/report_all_warranty_camc/5_1_All_Warranty_CAMC_customaction_open_sell_devices.deluge
+    // Fields Used  : [Customer]
+    // Cross-Forms  : [Sell_Devices]
+    // Purpose      : Launches Sell_Devices in full same-window canvas with
+    //                Return_Report=All_Warranty_CAMC, auto-pre-filling Customer if
+    //                selected rows belong to a single customer.
+    // Optimization : Reads directly from selected_records collection. Zero queries.
+    // ==============================================================================
+    sel_count = 0;
+    try
+    {
+        cust_ids = list();
+        for each wc in selected_records
+        {
+            sel_count = sel_count + 1;
+            if(wc.Customer != null && !cust_ids.contains(wc.Customer))
+            {
+                cust_ids.add(wc.Customer);
+            }
+        }
+        
+        url_params = "Return_Report=All_Warranty_CAMC";
+        if(cust_ids.size() == 1)
+        {
+            url_params = url_params + "&Customer=" + cust_ids.get(0);
+        }
+        openUrl("#Form:Sell_Devices?" + url_params, "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_sell_devices_from_ledger", "scripts/10_warranty_camc/report_all_warranty_camc/5_1_All_Warranty_CAMC_customaction_open_sell_devices.deluge", "All_Warranty_CAMC -> Sell Devices", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
+        info err_log;
+    }
+}

@@ -69,7 +69,15 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
             }
         }
         
-        // 1. Preload default Rental rates mapped by Product_Model for the active Billing_Mode
+        // 1. Preload Product_Models names & default Rental rates mapped by Product_Model
+        pm_name_map = map();
+        for each pm_rec in Product_Models[ID != null]
+        {
+            if(pm_rec.Product_Model_Name != null)
+            {
+                pm_name_map.put(pm_rec.ID, pm_rec.Product_Model_Name.trim());
+            }
+        }
         pm_rate_map = map();
         if(is_rental && (eff_mode == "Fixed Monthly" || eff_mode == "Pay Per Use"))
         {
@@ -249,30 +257,45 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                 {
                     if(r_txt == "")
                     {
-                        best_r = 0.0;
+                        c_pm = null;
+                        o_pm = null;
                         if(pm_by_upper.containKey(c_sn))
                         {
                             c_pm = pm_by_upper.get(c_sn);
-                            if(c_pm != null && pm_rate_map.containKey(c_pm))
-                            {
-                                cr = pm_rate_map.get(c_pm);
-                                if(cr > best_r)
-                                {
-                                    best_r = cr;
-                                }
-                            }
                         }
                         if(pm_by_upper.containKey(o_sn))
                         {
                             o_pm = pm_by_upper.get(o_sn);
-                            if(o_pm != null && pm_rate_map.containKey(o_pm))
+                        }
+                        eff_pm = c_pm;
+                        if(eff_pm == null)
+                        {
+                            eff_pm = o_pm;
+                        }
+                        else if(o_pm != null && c_pm != o_pm)
+                        {
+                            o_nm_up = "";
+                            if(pm_name_map.containKey(o_pm))
                             {
-                                or_val = pm_rate_map.get(o_pm);
-                                if(or_val > best_r)
-                                {
-                                    best_r = or_val;
-                                }
+                                o_nm_up = pm_name_map.get(o_pm).toString().toUpperCase();
                             }
+                            if(o_nm_up != "ETURNAL ONE")
+                            {
+                                eff_pm = o_pm;
+                            }
+                        }
+                        best_r = 0.0;
+                        if(eff_pm != null && pm_rate_map.containKey(eff_pm))
+                        {
+                            best_r = pm_rate_map.get(eff_pm);
+                        }
+                        else if(c_pm != null && pm_rate_map.containKey(c_pm))
+                        {
+                            best_r = pm_rate_map.get(c_pm);
+                        }
+                        else if(o_pm != null && pm_rate_map.containKey(o_pm))
+                        {
+                            best_r = pm_rate_map.get(o_pm);
                         }
                         if(best_r > 0)
                         {
@@ -434,24 +457,37 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                     {
                         if(r_txt == "")
                         {
-                            best_r = 0.0;
                             c_pm = sn_pm_map.get(c_sn);
-                            if(c_pm != null && pm_rate_map.containKey(c_pm))
+                            o_pm = sn_pm_map.get(o_sn);
+                            eff_pm = c_pm;
+                            if(eff_pm == null)
                             {
-                                cr = pm_rate_map.get(c_pm);
-                                if(cr > best_r)
+                                eff_pm = o_pm;
+                            }
+                            else if(o_pm != null && c_pm != o_pm)
+                            {
+                                o_nm_up = "";
+                                if(pm_name_map.containKey(o_pm))
                                 {
-                                    best_r = cr;
+                                    o_nm_up = pm_name_map.get(o_pm).toString().toUpperCase();
+                                }
+                                if(o_nm_up != "ETURNAL ONE")
+                                {
+                                    eff_pm = o_pm;
                                 }
                             }
-                            o_pm = sn_pm_map.get(o_sn);
-                            if(o_pm != null && pm_rate_map.containKey(o_pm))
+                            best_r = 0.0;
+                            if(eff_pm != null && pm_rate_map.containKey(eff_pm))
                             {
-                                or_val = pm_rate_map.get(o_pm);
-                                if(or_val > best_r)
-                                {
-                                    best_r = or_val;
-                                }
+                                best_r = pm_rate_map.get(eff_pm);
+                            }
+                            else if(c_pm != null && pm_rate_map.containKey(c_pm))
+                            {
+                                best_r = pm_rate_map.get(c_pm);
+                            }
+                            else if(o_pm != null && pm_rate_map.containKey(o_pm))
+                            {
+                                best_r = pm_rate_map.get(o_pm);
                             }
                             if(best_r > 0)
                             {
@@ -554,61 +590,72 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                 c_idx = c_idx + 1;
             }
             
-            // Pass 2 & 3: Sequential leftover CUs matched to leftover OVs, then single-component tails
-            rem_cus = list();
+            // Pass 2: Compatible family match (e.g. Eturnal One CU <-> Eturnal One with foam OV, or null model)
             c_idx = 0;
             for each c_sn_u in new_cus
             {
                 if(!matched_cu_idx.containKey(c_idx))
                 {
-                    rem_cus.add(c_sn_u);
+                    c_pm_id = sn_pm_map.get(c_sn_u);
+                    c_nm_up = "";
+                    if(c_pm_id != null && pm_name_map.containKey(c_pm_id))
+                    {
+                        c_nm_up = pm_name_map.get(c_pm_id).toString().toUpperCase();
+                    }
+                    o_idx = 0;
+                    found_fam = false;
+                    for each o_sn_u in new_ovs
+                    {
+                        if(!found_fam && !matched_ov_idx.containKey(o_idx))
+                        {
+                            o_pm_id = sn_pm_map.get(o_sn_u);
+                            o_nm_up = "";
+                            if(o_pm_id != null && pm_name_map.containKey(o_pm_id))
+                            {
+                                o_nm_up = pm_name_map.get(o_pm_id).toString().toUpperCase();
+                            }
+                            is_compat = (c_pm_id == null || o_pm_id == null || (c_nm_up.startsWith("ETURNAL ONE") && o_nm_up.startsWith("ETURNAL ONE")));
+                            if(is_compat)
+                            {
+                                matched_cu_idx.put(c_idx, true);
+                                matched_ov_idx.put(o_idx, true);
+                                p_map = map();
+                                p_map.put("cu", c_sn_u);
+                                p_map.put("ov", o_sn_u);
+                                new_pairs.add(p_map);
+                                found_fam = true;
+                            }
+                        }
+                        o_idx = o_idx + 1;
+                    }
                 }
                 c_idx = c_idx + 1;
             }
-            rem_ovs = list();
+            
+            // Pass 3: Unpaired leftover CUs and OVs emitted as single-component rows (never force-pair incompatible models)
+            c_idx = 0;
+            for each c_sn_u in new_cus
+            {
+                if(!matched_cu_idx.containKey(c_idx))
+                {
+                    p_map = map();
+                    p_map.put("cu", c_sn_u);
+                    p_map.put("ov", "");
+                    new_pairs.add(p_map);
+                }
+                c_idx = c_idx + 1;
+            }
             o_idx = 0;
             for each o_sn_u in new_ovs
             {
                 if(!matched_ov_idx.containKey(o_idx))
                 {
-                    rem_ovs.add(o_sn_u);
+                    p_map = map();
+                    p_map.put("cu", "");
+                    p_map.put("ov", o_sn_u);
+                    new_pairs.add(p_map);
                 }
                 o_idx = o_idx + 1;
-            }
-            
-            r_idx = 0;
-            for each c_rem_sn in rem_cus
-            {
-                if(r_idx < rem_ovs.size())
-                {
-                    p_map = map();
-                    p_map.put("cu", c_rem_sn);
-                    p_map.put("ov", rem_ovs.get(r_idx));
-                    new_pairs.add(p_map);
-                }
-                else
-                {
-                    p_map = map();
-                    p_map.put("cu", c_rem_sn);
-                    p_map.put("ov", "");
-                    new_pairs.add(p_map);
-                }
-                r_idx = r_idx + 1;
-            }
-            if(rem_ovs.size() > rem_cus.size())
-            {
-                o_tail_idx = 0;
-                for each o_tail_sn in rem_ovs
-                {
-                    if(o_tail_idx >= rem_cus.size())
-                    {
-                        p_map = map();
-                        p_map.put("cu", "");
-                        p_map.put("ov", o_tail_sn);
-                        new_pairs.add(p_map);
-                    }
-                    o_tail_idx = o_tail_idx + 1;
-                }
             }
             
             // Emit formatted lines for newly paired rows
@@ -618,32 +665,47 @@ map generate_bulk_deployment_rows(list cu_ids, list ov_ids, string existing_rows
                 ov_key = np.get("ov").toString();
                 cu_sn_out = "";
                 ov_sn_out = "";
-                best_r = 0.0;
+                c_pm_id = null;
+                o_pm_id = null;
                 if(cu_key != "")
                 {
                     cu_sn_out = sn_orig_map.get(cu_key);
                     c_pm_id = sn_pm_map.get(cu_key);
-                    if(c_pm_id != null && pm_rate_map.containKey(c_pm_id))
-                    {
-                        cr = pm_rate_map.get(c_pm_id);
-                        if(cr > best_r)
-                        {
-                            best_r = cr;
-                        }
-                    }
                 }
                 if(ov_key != "")
                 {
                     ov_sn_out = sn_orig_map.get(ov_key);
                     o_pm_id = sn_pm_map.get(ov_key);
-                    if(o_pm_id != null && pm_rate_map.containKey(o_pm_id))
+                }
+                eff_pm_id = c_pm_id;
+                if(eff_pm_id == null)
+                {
+                    eff_pm_id = o_pm_id;
+                }
+                else if(o_pm_id != null && c_pm_id != o_pm_id)
+                {
+                    o_nm_up = "";
+                    if(pm_name_map.containKey(o_pm_id))
                     {
-                        or_val = pm_rate_map.get(o_pm_id);
-                        if(or_val > best_r)
-                        {
-                            best_r = or_val;
-                        }
+                        o_nm_up = pm_name_map.get(o_pm_id).toString().toUpperCase();
                     }
+                    if(o_nm_up != "ETURNAL ONE")
+                    {
+                        eff_pm_id = o_pm_id;
+                    }
+                }
+                best_r = 0.0;
+                if(eff_pm_id != null && pm_rate_map.containKey(eff_pm_id))
+                {
+                    best_r = pm_rate_map.get(eff_pm_id);
+                }
+                else if(c_pm_id != null && pm_rate_map.containKey(c_pm_id))
+                {
+                    best_r = pm_rate_map.get(c_pm_id);
+                }
+                else if(o_pm_id != null && pm_rate_map.containKey(o_pm_id))
+                {
+                    best_r = pm_rate_map.get(o_pm_id);
                 }
                 
                 s_out = def_start_str;

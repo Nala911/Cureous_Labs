@@ -8,7 +8,7 @@
 // Purpose      : Hides Return_Report helper, validates URL pre-filled
 //                Select_Devices IDs (excluding active deployments) so native
 //                Lookup Filter handles full search without .getAll() limits, and
-//                populates New_Device_Stage choices from get_device_stages.
+//                populates hardware-scoped New_Device_Stage choices.
 // Optimization : Zero full-table query on load; queries Devices[ID in pre_selected]
 //                only when pre-filled via Report Custom Action.
 // ==============================================================================
@@ -16,6 +16,8 @@
 hide Return_Report;
 
 pre_selected = input.Select_Devices;
+has_cu = false;
+has_ov = false;
 if(pre_selected != null && !pre_selected.isEmpty())
 {
     kept_ids = list();
@@ -24,12 +26,30 @@ if(pre_selected != null && !pre_selected.isEmpty())
         if(dev.Device_State != "Rentally Active" && dev.Device_State != "Active in Demo")
         {
             kept_ids.add(dev.ID);
+            if(dev.Device_Type == "Control Unit")
+            {
+                has_cu = true;
+            }
+            else if(dev.Device_Type == "Overlay")
+            {
+                has_ov = true;
+            }
         }
     }
     input.Select_Devices = kept_ids;
 }
 
-// Populate New_Device_Stage choices from shared single source of truth
+stage_filter = "All";
+if(has_cu && !has_ov)
+{
+    stage_filter = "Control Unit";
+}
+else if(has_ov && !has_cu)
+{
+    stage_filter = "Overlay";
+}
+
+// Populate New_Device_Stage choices scoped to selected hardware types
 clear New_Device_Stage;
-all_stages = thisapp.get_device_stages("All");
+all_stages = thisapp.get_device_stages(stage_filter);
 New_Device_Stage:ui.add(all_stages);

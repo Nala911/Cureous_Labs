@@ -3,7 +3,7 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/05_devices/stateless_update_custody/5_1_Update_Device_Custody_onclick_submit.deluge
-// Fields Used  : [Select_Devices, Target_Office, Target_Customer, Return_Report]
+// Fields Used  : [Select_Devices, Target_Office, Target_Customer, Device_Condition, Return_Report]
 // Cross-Forms  : [Devices, Deployments]
 // Purpose      : Thin UI wrapper calling handle_update_device_custody with
 //                try-catch error protection. Alerts only on error; closes popup
@@ -12,7 +12,7 @@
 // Optimization : Delegates batch processing to standalone function.
 // ==============================================================================
 
-err = thisapp.handle_update_device_custody(input.Select_Devices, input.Target_Office, input.Target_Customer);
+err = thisapp.handle_update_device_custody(input.Select_Devices, input.Target_Office, input.Target_Customer, input.Device_Condition);
 if(err != "")
 {
     alert err;

@@ -1,0 +1,129 @@
+map get_default_office()
+{
+    // ==============================================================================
+    // Module Name  : Offices / App_Settings (Shared Utility Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Devices On Load, generate_bulk_device_rows,
+    //                Close_Deployments (On Load & Collected), and Swap_Devices
+    //                (Collected)
+    // File Path    : scripts/functions/get_default_office.deluge
+    // Fields Used  : [Setting_Key, Setting_Value, Office_Name]
+    // Cross-Forms  : [App_Settings, Offices]
+    // Purpose      : Resolves the default office ID & Office_Name from App_Settings
+    //                (key: "DEFAULT_OFFICE", supporting either Office_Name or ID).
+    //                If not yet configured, resolves "Bangalore Office" (or the
+    //                first available Offices record) and auto-caches it in
+    //                App_Settings so branch renames never break defaults.
+    // Optimization : At most 2 indexed queries; auto-seeds App_Settings once.
+    // ==============================================================================
+    res = map();
+    res.put("id", null);
+    res.put("name", "");
+    res.put("_error", "");
+    try
+    {
+        cfg_key = "DEFAULT_OFFICE";
+        cfg_rec = App_Settings[Setting_Key == cfg_key];
+        cfg_val = "";
+        if(cfg_rec.count() > 0 && cfg_rec.Setting_Value != null)
+        {
+            cfg_val = cfg_rec.Setting_Value.trim();
+        }
+        
+        matched_id = null;
+        matched_name = "";
+        needs_cache_write = false;
+        
+        // Fast 1-query path when cached as "<ID>::<Office_Name>"
+        if(cfg_val.contains("::"))
+        {
+            c_parts = cfg_val.toList("::");
+            if(c_parts.size() >= 2 && c_parts.get(0).trim().isNumber())
+            {
+                matched_id = c_parts.get(0).trim().toLong();
+                matched_name = c_parts.get(1).trim();
+            }
+        }
+        
+        if(matched_id == null && cfg_val != "")
+        {
+            needs_cache_write = true;
+            if(cfg_val.isNumber())
+            {
+                target_off_id = cfg_val.toLong();
+                for each off_by_id in Offices[ID == target_off_id] range from 1 to 1
+                {
+                    matched_id = off_by_id.ID;
+                    if(off_by_id.Office_Name != null)
+                    {
+                        matched_name = off_by_id.Office_Name.trim();
+                    }
+                }
+            }
+            if(matched_id == null)
+            {
+                for each off_by_nm in Offices[Office_Name == cfg_val] range from 1 to 1
+                {
+                    matched_id = off_by_nm.ID;
+                    if(off_by_nm.Office_Name != null)
+                    {
+                        matched_name = off_by_nm.Office_Name.trim();
+                    }
+                }
+            }
+        }
+        
+        if(matched_id == null)
+        {
+            needs_cache_write = true;
+            for each blr_off in Offices[Office_Name == "Bangalore Office"] range from 1 to 1
+            {
+                matched_id = blr_off.ID;
+                if(blr_off.Office_Name != null)
+                {
+                    matched_name = blr_off.Office_Name.trim();
+                }
+            }
+        }
+        
+        if(matched_id == null)
+        {
+            needs_cache_write = true;
+            for each first_off in Offices[ID != null] sort by Added_Time asc range from 1 to 1
+            {
+                matched_id = first_off.ID;
+                if(first_off.Office_Name != null)
+                {
+                    matched_name = first_off.Office_Name.trim();
+                }
+            }
+        }
+        
+        // Auto-seed / normalize App_Settings["DEFAULT_OFFICE"] as "<ID>::<Office_Name>"
+        if(matched_id != null && matched_name != "" && needs_cache_write)
+        {
+            cached_val = matched_id + "::" + matched_name;
+            if(cfg_rec.count() > 0)
+            {
+                cfg_rec.Setting_Value = cached_val;
+            }
+            else
+            {
+                insert into App_Settings
+                [
+                    Setting_Key = cfg_key
+                    Setting_Value = cached_val
+                ]
+            }
+        }
+        
+        res.put("id", matched_id);
+        res.put("name", matched_name);
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("get_default_office", "scripts/functions/get_default_office.deluge", "App_Settings Default Office Lookup", "" + e.lineNo, "" + e.type, "" + e.message, "cfg_key=DEFAULT_OFFICE");
+        res.put("_error", err_log);
+    }
+    return res;
+}

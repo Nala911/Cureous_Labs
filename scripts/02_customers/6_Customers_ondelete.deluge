@@ -4,9 +4,9 @@
 // Trigger Hook : Deleted -> Form Actions -> On Validate
 // File Path    : scripts/02_customers/6_Customers_ondelete.deluge
 // Fields Used  : [ID, Customer_Name]
-// Cross-Forms  : [Devices, Deployments, Billing_Logs]
+// Cross-Forms  : [Devices, Deployments, Billing_Logs, Warranty_CAMC]
 // Purpose      : Prevents deleting a Customer record that still holds custody
-//                devices or historical Deployments / Billing Logs.
+//                devices or historical Deployments / Billing Logs / Warranty_CAMC.
 // Optimization : Uses indexed count() queries with pre-assigned ID variable.
 // ==============================================================================
 
@@ -16,9 +16,10 @@ if(input.ID != null)
     dev_cnt = Devices[Current_Customer == c_id].count();
     dep_cnt = Deployments[Customer == c_id].count();
     bill_cnt = Billing_Logs[Customer == c_id].count();
-    if(dev_cnt > 0 || dep_cnt > 0 || bill_cnt > 0)
+    camc_cnt = Warranty_CAMC[Customer == c_id].count();
+    if(dev_cnt > 0 || dep_cnt > 0 || bill_cnt > 0 || camc_cnt > 0)
     {
-        alert "Deletion Blocked:\n\nCustomer '" + input.Customer_Name + "' cannot be deleted while linked records exist (Devices: " + dev_cnt + ", Deployments: " + dep_cnt + ", Billing Logs: " + bill_cnt + ").";
+        alert "Deletion Blocked:\n\nCustomer '" + input.Customer_Name + "' cannot be deleted while linked records exist (Devices: " + dev_cnt + ", Deployments: " + dep_cnt + ", Billing Logs: " + bill_cnt + ", Warranty/CAMC: " + camc_cnt + ").";
         cancel delete;
     }
 }

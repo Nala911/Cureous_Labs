@@ -3,7 +3,7 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_mark_billed/5_1_Mark_Deployments_Billed_onclick_submit.deluge
-// Fields Used  : [Deployments, Billing_Mode_Filter, Billing_Action, Device_Usages, Invoice_Date, Return_Report]
+// Fields Used  : [Deployments, Billing_Mode_Filter, Billing_Action, Device_Usages, Invoice_Date, Manual_Invoice_Ref, Return_Report]
 // Cross-Forms  : [Deployments, Billing_Logs]
 // Purpose      : Invokes handle_mark_deployments_billed with strict single-mode
 //                isolation. Under Fixed Monthly "Dry Run", alerts the validated
@@ -12,7 +12,7 @@
 // Optimization : Delegates batch validation, dry run & ledger writes to function.
 // ==============================================================================
 
-res_msg = thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Mode_Filter, input.Billing_Action, input.Device_Usages, input.Invoice_Date);
+res_msg = thisapp.handle_mark_deployments_billed(input.Deployments, input.Billing_Mode_Filter, input.Billing_Action, input.Device_Usages, input.Invoice_Date, input.Manual_Invoice_Ref);
 if(res_msg != null && res_msg.startsWith("DRY_RUN_OK:"))
 {
     ok_msg = res_msg.replaceAll("DRY_RUN_OK:", "").trim();

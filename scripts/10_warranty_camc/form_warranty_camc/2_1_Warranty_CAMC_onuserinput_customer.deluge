@@ -1,0 +1,133 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created -> Field Actions -> Customer -> On User Input
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/2_1_Warranty_CAMC_onuserinput_customer.deluge
+// Fields Used  : [Customer, Coverage_Type, Control_Unit, Overlay]
+// Cross-Forms  : [Devices]
+// Purpose      : Scopes Control_Unit and Overlay pickers dynamically to the
+//                selected Customer (Stock + Customer Idle for Standard Warranty,
+//                or Sold to Customer for Extended CAMC) and clears mismatched
+//                device selections.
+// Optimization : Single sorted Devices query.
+// ==============================================================================
+
+if(input.ID == null)
+{
+    sel_cust = input.Customer;
+    kept_cu = input.Control_Unit;
+    kept_ov = input.Overlay;
+    eff_type = "Standard Warranty";
+    if(input.Coverage_Type != null && input.Coverage_Type != "")
+    {
+        eff_type = input.Coverage_Type;
+    }
+    
+    cu_choices = list();
+    ov_choices = list();
+    cu_valid = false;
+    ov_valid = false;
+    mismatch_sns = "";
+    
+    if(eff_type == "Standard Warranty")
+    {
+        for each r_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
+        {
+            is_match = (r_dev.Device_State == "Available in Stock" || sel_cust == null || r_dev.Current_Customer == sel_cust);
+            if(is_match)
+            {
+                if(r_dev.Device_Type == "Control Unit")
+                {
+                    cu_choices.add(r_dev.ID);
+                    if(kept_cu != null && r_dev.ID == kept_cu)
+                    {
+                        cu_valid = true;
+                    }
+                }
+                else if(r_dev.Device_Type == "Overlay")
+                {
+                    ov_choices.add(r_dev.ID);
+                    if(kept_ov != null && r_dev.ID == kept_ov)
+                    {
+                        ov_valid = true;
+                    }
+                }
+            }
+            else if((kept_cu != null && r_dev.ID == kept_cu) || (kept_ov != null && r_dev.ID == kept_ov))
+            {
+                if(mismatch_sns != "")
+                {
+                    mismatch_sns = mismatch_sns + ", ";
+                }
+                mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+            }
+        }
+    }
+    else
+    {
+        for each s_dev in Devices[Device_State == "Sold"] sort by Serial_Number asc
+        {
+            is_match = (sel_cust == null || s_dev.Current_Customer == sel_cust);
+            if(is_match)
+            {
+                if(s_dev.Device_Type == "Control Unit")
+                {
+                    cu_choices.add(s_dev.ID);
+                    if(kept_cu != null && s_dev.ID == kept_cu)
+                    {
+                        cu_valid = true;
+                    }
+                }
+                else if(s_dev.Device_Type == "Overlay")
+                {
+                    ov_choices.add(s_dev.ID);
+                    if(kept_ov != null && s_dev.ID == kept_ov)
+                    {
+                        ov_valid = true;
+                    }
+                }
+            }
+            else if((kept_cu != null && s_dev.ID == kept_cu) || (kept_ov != null && s_dev.ID == kept_ov))
+            {
+                if(mismatch_sns != "")
+                {
+                    mismatch_sns = mismatch_sns + ", ";
+                }
+                mismatch_sns = mismatch_sns + s_dev.Serial_Number;
+            }
+        }
+    }
+    
+    clear Control_Unit;
+    if(cu_choices.size() > 0)
+    {
+        Control_Unit:ui.add(cu_choices);
+    }
+    if(cu_valid)
+    {
+        input.Control_Unit = kept_cu;
+    }
+    else
+    {
+        input.Control_Unit = null;
+    }
+    
+    clear Overlay;
+    if(ov_choices.size() > 0)
+    {
+        Overlay:ui.add(ov_choices);
+    }
+    if(ov_valid)
+    {
+        input.Overlay = kept_ov;
+    }
+    else
+    {
+        input.Overlay = null;
+    }
+    
+    if(mismatch_sns != "")
+    {
+        alert "Customer Ownership Mismatch: Cleared " + mismatch_sns + " because it does not belong to the selected Customer.";
+    }
+}

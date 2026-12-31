@@ -28,8 +28,9 @@ A clinically functioning system consists of **TWO independent physical component
 - **Hospitals / Institutions**: Bulk fleet rentals (e.g., 5 to 20+ systems deployed across ICUs and wards).
 - **Homecare Patients**: Single system rental for home-bound individuals.
 
-### Commercial Deployment & Lifecycle Tracking
+### Commercial Deployment & Direct Sales Tracking
 - **Deployments (Module 07)**: Manages dynamic bedside pairing, customer allocation, rental/demo/idle states, and automatically synchronizes physical device state in `Devices` (`Device_State` and `Current_Customer`).
+- **Warranty & CAMC (Module 10)**: Manages outright direct sales (`Sell_Devices`), default Standard Warranty as CAMC, and multi-year Extended CAMC renewals (`Extend_CAMC`) separately from Rental `Deployments`, locking sold hardware as `Device_State = "Sold"` with live `Sale_Date`, `Warranty_End_Date`, `Coverage_Valid_Till`, and `Coverage_Status` on `Devices`.
 
 ---
 

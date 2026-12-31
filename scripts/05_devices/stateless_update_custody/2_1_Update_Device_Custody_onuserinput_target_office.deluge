@@ -3,14 +3,48 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Target_Office -> On User Input
 // File Path    : scripts/05_devices/stateless_update_custody/2_1_Update_Device_Custody_onuserinput_target_office.deluge
-// Fields Used  : [Target_Office, Target_Customer]
-// Cross-Forms  : None
-// Purpose      : Auto-clears Target_Customer when Target_Office is selected so
-//                both destination lookups can stay visible without conflict.
-// Optimization : Zero database queries. Runs in <1ms.
+// Fields Used  : [Select_Devices, Target_Office, Target_Customer, Device_Condition]
+// Cross-Forms  : [Devices]
+// Purpose      : Auto-clears Target_Customer when Target_Office is selected, and
+//                reveals Device_Condition (defaulting to "Disinfection Needed")
+//                whenever any selected device is "Idle with Customer" returning
+//                from a customer site to office stock.
+// Optimization : Single batch query [ID in sel_ids] only when Target_Office &
+//                Select_Devices are populated.
 // ==============================================================================
 
 if(input.Target_Office != null)
 {
     input.Target_Customer = null;
+    has_customer_idle = false;
+    sel_ids = input.Select_Devices;
+    if(sel_ids != null && !sel_ids.isEmpty())
+    {
+        for each dev in Devices[ID in sel_ids]
+        {
+            if(dev.Device_State == "Idle with Customer")
+            {
+                has_customer_idle = true;
+            }
+        }
+    }
+    if(has_customer_idle)
+    {
+        show Device_Condition;
+        enable Device_Condition;
+        if(input.Device_Condition == null || input.Device_Condition == "")
+        {
+            input.Device_Condition = "Disinfection Needed";
+        }
+    }
+    else
+    {
+        hide Device_Condition;
+        input.Device_Condition = null;
+    }
+}
+else
+{
+    hide Device_Condition;
+    input.Device_Condition = null;
 }

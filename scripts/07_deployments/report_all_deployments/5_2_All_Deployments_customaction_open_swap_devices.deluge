@@ -17,20 +17,29 @@ void open_swap_devices(Deployments selected_deployments)
     target_id_ctx = "None";
     try
     {
-        // 1. Extract selected Deployment IDs
-        id_list = selected_deployments.ID.getAll();
-        target_id_ctx = "count=" + id_list.size();
-        
-        // 2. Pre-fill when exactly one record is selected; otherwise open picker
-        if(id_list.size() == 1)
+        // 1. Collect active (non-Closed) selected Deployment IDs directly without .getAll()
+        active_ids = list();
+        total_sel = 0;
+        for each dep in selected_deployments
         {
-            target_id = id_list.get(0);
+            total_sel = total_sel + 1;
+            if(dep.Deployment_State != "Closed")
+            {
+                active_ids.add(dep.ID);
+            }
+        }
+        target_id_ctx = "selected=" + total_sel + " | active=" + active_ids.size();
+        
+        // 2. Pre-fill when exactly one active record is selected; otherwise open picker
+        if(active_ids.size() == 1)
+        {
+            target_id = active_ids.get(0);
             target_id_ctx = "Deployment_ID=" + target_id;
             openUrl("#Form:Swap_Devices?Deployment=" + target_id + "&Return_Report=All_Deployments", "popup window", "height=650px,width=700px");
         }
         else
         {
-            info "Swap Devices: " + id_list.size() + " rows selected. Opening standalone Swap_Devices picker.";
+            info "Swap Devices: " + active_ids.size() + " active row(s) of " + total_sel + " selected. Opening standalone Swap_Devices picker.";
             openUrl("#Form:Swap_Devices?Return_Report=All_Deployments", "popup window", "height=650px,width=700px");
         }
     }

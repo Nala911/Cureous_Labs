@@ -3,13 +3,14 @@
 // Script Type  : Stateless Form Action (On Click of Submit)
 // Trigger Hook : Form Actions -> Submit Button -> On Click
 // File Path    : scripts/07_deployments/stateless_close_deployments/5_1_Close_Deployments_onclick_submit.deluge
-// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition, Return_Report]
+// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition, Proceed_To_Billing, Return_Report]
 // Cross-Forms  : [Deployments, Devices]
 // Purpose      : Thin UI wrapper calling handle_close_deployments with
-//                try-catch error protection. Alerts only on error; closes popup
-//                & refreshes parent report when opened from All_Deployments, or
-//                redirects cleanly when opened standalone.
-// Optimization : Delegates batch processing to standalone function.
+//                try-catch error protection. Alerts only on error; if
+//                Proceed_To_Billing is checked with remaining billable cycles,
+//                hands off directly to Mark_Deployments_Billed full window, else
+//                closes popup & refreshes parent report or redirects cleanly.
+// Optimization : Single batch query only when Proceed_To_Billing is checked.
 // ==============================================================================
 
 is_col = (input.Collected == true);
@@ -18,12 +19,103 @@ if(err != "")
 {
     alert err;
 }
-else if(input.Return_Report != null && input.Return_Report != "")
-{
-    openUrl("#Script:page.parent.refresh", "parent window");
-    openUrl("#Script:page.close", "same window");
-}
 else
 {
-    openUrl("#Report:All_Deployments", "same window");
+    mark_url = "";
+    if(input.Proceed_To_Billing == true && input.Deployments != null && !input.Deployments.isEmpty())
+    {
+        closed_ids = list();
+        for each cid in input.Deployments
+        {
+            if(cid != null && !closed_ids.contains(cid))
+            {
+                closed_ids.add(cid);
+            }
+        }
+        if(closed_ids.size() > 0)
+        {
+            dep_id_order = list();
+            dep_key_map = map();
+            group_order = list();
+            group_counts = map();
+            group_cust = map();
+            group_mode = map();
+            
+            for each dep in Deployments[ID in closed_ids]
+            {
+                if(dep.Next_Billing_From != null && dep.Deployment_State != "Demo" && dep.Customer != null && (dep.Billing_Mode == "Fixed Monthly" || dep.Billing_Mode == "Pay Per Use"))
+                {
+                    g_key = dep.Customer + "::" + dep.Billing_Mode;
+                    dep_id_order.add(dep.ID);
+                    dep_key_map.put(dep.ID, g_key);
+                    if(!group_counts.containKey(g_key))
+                    {
+                        group_order.add(g_key);
+                        group_counts.put(g_key, 1);
+                        group_cust.put(g_key, dep.Customer);
+                        group_mode.put(g_key, dep.Billing_Mode);
+                    }
+                    else
+                    {
+                        prev_c = group_counts.get(g_key);
+                        group_counts.put(g_key, prev_c + 1);
+                    }
+                }
+            }
+            
+            best_key = "";
+            best_cnt = 0;
+            for each k in group_order
+            {
+                k_cnt = group_counts.get(k);
+                if(k_cnt > best_cnt)
+                {
+                    best_cnt = k_cnt;
+                    best_key = k;
+                }
+            }
+            
+            if(best_key != "")
+            {
+                dom_ids = list();
+                for each d_id in dep_id_order
+                {
+                    if(dep_key_map.get(d_id) == best_key)
+                    {
+                        dom_ids.add(d_id);
+                    }
+                }
+                dom_cust = group_cust.get(best_key);
+                dom_mode_enc = group_mode.get(best_key).replaceAll(" ", "%20");
+                ret_rep = "All_Deployments";
+                if(input.Return_Report != null && input.Return_Report.trim() != "")
+                {
+                    ret_rep = input.Return_Report.trim();
+                }
+                mark_url = "#Form:Mark_Deployments_Billed?Deployments=" + dom_ids + "&Customer=" + dom_cust + "&Billing_Mode_Filter=" + dom_mode_enc + "&Return_Report=" + ret_rep;
+            }
+        }
+    }
+    
+    if(mark_url != "")
+    {
+        if(input.Return_Report != null && input.Return_Report != "")
+        {
+            openUrl(mark_url, "parent window");
+            openUrl("#Script:page.close", "same window");
+        }
+        else
+        {
+            openUrl(mark_url, "same window");
+        }
+    }
+    else if(input.Return_Report != null && input.Return_Report != "")
+    {
+        openUrl("#Script:page.parent.refresh", "parent window");
+        openUrl("#Script:page.close", "same window");
+    }
+    else
+    {
+        openUrl("#Report:All_Deployments", "same window");
+    }
 }

@@ -37,6 +37,10 @@ if(input.Launch_Alert != null && input.Launch_Alert != "")
     {
         alert "Selection Limit: Please select at most 2 devices (1 Control Unit and 1 Overlay) in All Devices, or select devices manually below.";
     }
+    else if(launch_code == "ALREADY_SOLD")
+    {
+        alert "Selection Blocked: One or more selected devices are already 'Sold' to a customer and cannot be deployed as Rental/Demo.";
+    }
     else if(launch_code == "ALREADY_ACTIVE")
     {
         alert "Selection Blocked: One or more selected devices are already 'Rentally Active' or 'Active in Demo'. Please close or swap their active deployment first.";
@@ -56,6 +60,10 @@ if(input.Launch_Alert != null && input.Launch_Alert != "")
     else if(launch_code == "CUSTODY_MISMATCH")
     {
         alert "Custody Mismatch: Selected devices are 'Idle with Customer' at two different customer sites. Please match customer custody first.";
+    }
+    else if(launch_code == "MODEL_MISMATCH")
+    {
+        alert "Model Mismatch: Selected Control Unit and Overlay belong to incompatible product models. Please select a compatible pair.";
     }
 }
 
@@ -263,29 +271,81 @@ if(input.ID == null)
         input.Overlay = pre_ov;
     }
     
-    // Auto-fill Rental_Rate from Rental_Item.Rate when Rental & blank
-    if(input.Deployment_State == "Rental" && (input.Billing_Mode == "Fixed Monthly" || input.Billing_Mode == "Pay Per Use") && input.Rental_Rate == null && input.Rental_Item != null)
+    // Auto-resolve Rental_Item & Rental_Rate when pre-filled via URL (e.g. All_Devices -> Deploy Devices)
+    if(input.Deployment_State == "Rental" && (input.Billing_Mode == "Fixed Monthly" || input.Billing_Mode == "Pay Per Use"))
     {
-        target_ri_id = input.Rental_Item;
-        ri_rec = Rental_Items[ID == target_ri_id];
-        if(ri_rec != null && ri_rec.Rate != null && ri_rec.Rate > 0)
+        if(input.Rental_Item == null && (input.Control_Unit != null || input.Overlay != null))
         {
-            input.Rental_Rate = ri_rec.Rate;
-            if(input.Billing_Mode == "Fixed Monthly")
+            pre_cu_pm = null;
+            pre_ov_pm = null;
+            pre_dev_ids = list();
+            if(input.Control_Unit != null)
             {
-                disc_val = 0.0;
-                if(input.Discount != null)
+                pre_dev_ids.add(input.Control_Unit);
+            }
+            if(input.Overlay != null && !pre_dev_ids.contains(input.Overlay))
+            {
+                pre_dev_ids.add(input.Overlay);
+            }
+            if(pre_dev_ids.size() > 0)
+            {
+                for each p_dev in Devices[ID in pre_dev_ids]
                 {
-                    disc_val = input.Discount;
+                    if(input.Control_Unit != null && p_dev.ID == input.Control_Unit)
+                    {
+                        pre_cu_pm = p_dev.Product_Model;
+                    }
+                    if(input.Overlay != null && p_dev.ID == input.Overlay)
+                    {
+                        pre_ov_pm = p_dev.Product_Model;
+                    }
                 }
-                taxable_val = ri_rec.Rate - disc_val;
-                if(taxable_val < 0)
+            }
+            pair_eff = thisapp.check_device_pairing(pre_cu_pm, pre_ov_pm);
+            eff_pm_id = pair_eff.get("effective_pm_id");
+            if(eff_pm_id != null)
+            {
+                pre_ct = "";
+                if(input.Customer != null)
                 {
-                    taxable_val = 0.0;
+                    pre_cid = input.Customer;
+                    pre_crec = Customers[ID == pre_cid];
+                    if(pre_crec != null && pre_crec.Customer_Type != null)
+                    {
+                        pre_ct = pre_crec.Customer_Type;
+                    }
                 }
-                gst_val = (taxable_val * 0.05).round(2);
-                input.GST_Amount = gst_val;
-                input.Invoice_Amount = (taxable_val + gst_val).round(2);
+                ri_res = thisapp.resolve_rental_item(input.Billing_Mode, eff_pm_id, pre_ct);
+                if(ri_res.containKey("id"))
+                {
+                    input.Rental_Item = ri_res.get("id");
+                }
+            }
+        }
+        
+        if(input.Rental_Rate == null && input.Rental_Item != null)
+        {
+            target_ri_id = input.Rental_Item;
+            ri_rec = Rental_Items[ID == target_ri_id];
+            if(ri_rec != null && ri_rec.Rate != null && ri_rec.Rate > 0)
+            {
+                input.Rental_Rate = ri_rec.Rate;
+                if(input.Billing_Mode == "Fixed Monthly")
+                {
+                    disc_val = 0.0;
+                    if(input.Discount != null)
+                    {
+                        disc_val = input.Discount;
+                    }
+                    taxable_val = ri_rec.Rate - disc_val;
+                    if(taxable_val < 0)
+                    {
+                        taxable_val = 0.0;
+                    }
+                    gst_val = (taxable_val * 0.05).round(2);
+                    input.GST_Amount = gst_val;
+                    input.Invoice_Amount = (taxable_val + gst_val).round(2);
+                }
             }
         }
     }

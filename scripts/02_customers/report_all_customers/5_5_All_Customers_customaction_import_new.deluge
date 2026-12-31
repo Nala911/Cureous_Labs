@@ -1,0 +1,167 @@
+void import_new_customers(Customers selected_customers)
+{
+    // ==============================================================================
+    // Module Name  : Customers (Report Link Name: All_Customers)
+    // Script Type  : Report Custom Action Function (Namespace: customers_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records (Collection) -> Sync New from Books
+    // File Path    : scripts/02_customers/report_all_customers/5_5_All_Customers_customaction_import_new.deluge
+    // Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address, Place_of_Supply]
+    // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
+    // Purpose      : Multi-record report action (ignores selected_customers) that
+    //                paginates active Zoho Books contacts, identifies any customers
+    //                not yet onboarded in Creator (by Customer_ID or Customer_Name),
+    //                fetches their full profile (Address, GSTIN, Place_of_Supply),
+    //                and inserts up to 35 new Customers per run safely.
+    // Optimization : Cached org_id, 1 existing Customers scan, paginated Books pull.
+    // ==============================================================================
+    inserted_count = 0;
+    try
+    {
+        org_res = thisapp.get_books_org_id();
+        if(org_res.get("_error") != null && org_res.get("_error") != "")
+        {
+            info org_res.get("_error").toString();
+        }
+        else
+        {
+            org_id = org_res.get("org_id").toString().trim();
+            if(org_id != "")
+            {
+                existing_ids = list();
+                existing_names = list();
+                for each c_rec in Customers[ID != null]
+                {
+                    if(c_rec.Customer_ID != null)
+                    {
+                        existing_ids.add(c_rec.Customer_ID.toString());
+                    }
+                    if(c_rec.Customer_Name != null && c_rec.Customer_Name.trim() != "")
+                    {
+                        existing_names.add(c_rec.Customer_Name.trim().toLowerCase());
+                    }
+                }
+                
+                page_slots = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
+                has_more = true;
+                batch_capped = false;
+                for each page_no in page_slots
+                {
+                    if(!has_more || batch_capped)
+                    {
+                        break;
+                    }
+                    query_params = "filter_by=Status.ActiveCustomers&per_page=200&page=" + page_no;
+                    books_resp = zoho.books.getRecords("contacts", org_id, query_params);
+                    if(books_resp != null && books_resp.get("code") == 0)
+                    {
+                        books_contacts = books_resp.get("contacts");
+                        if(books_contacts != null)
+                        {
+                            for each contact in books_contacts
+                            {
+                                c_name = contact.get("contact_name");
+                                c_id_str = "";
+                                if(contact.get("contact_id") != null)
+                                {
+                                    c_id_str = contact.get("contact_id").toString().trim();
+                                }
+                                if(c_name != null && c_name.trim() != "" && c_id_str != "")
+                                {
+                                    clean_nm = c_name.trim();
+                                    lower_nm = clean_nm.toLowerCase();
+                                    if(!existing_ids.contains(c_id_str) && !existing_names.contains(lower_nm))
+                                    {
+                                        if(inserted_count >= 35)
+                                        {
+                                            batch_capped = true;
+                                            info "Import Customers: Batch cap (35) reached to avoid API timeout. Run 'Sync New from Books' again to import remaining customers.";
+                                            break;
+                                        }
+                                        
+                                        full_contact = contact;
+                                        full_resp = zoho.books.getRecordsByID("contacts", org_id, c_id_str);
+                                        if(full_resp != null && full_resp.get("code") == 0 && full_resp.get("contact") != null)
+                                        {
+                                            full_contact = full_resp.get("contact");
+                                        }
+                                        
+                                        c_type = "Individual";
+                                        if(full_contact.get("customer_sub_type") == "business")
+                                        {
+                                            c_type = "Business";
+                                        }
+                                        
+                                        addr_str = thisapp.format_books_billing_address(full_contact, full_contact.get("billing_address"));
+                                        
+                                        pos_val = "";
+                                        if(full_contact.get("place_of_supply") != null && full_contact.get("place_of_supply").toString().trim() != "")
+                                        {
+                                            pos_val = full_contact.get("place_of_supply").toString().trim().toUpperCase();
+                                        }
+                                        else
+                                        {
+                                            b_addr = full_contact.get("billing_address");
+                                            if(b_addr != null && b_addr.get("state_code") != null && b_addr.get("state_code").toString().trim() != "")
+                                            {
+                                                pos_val = b_addr.get("state_code").toString().trim().toUpperCase();
+                                            }
+                                            else if(b_addr != null && b_addr.get("state") != null && b_addr.get("state").toString().trim() != "")
+                                            {
+                                                st_up = b_addr.get("state").toString().trim().toUpperCase();
+                                                pos_val = if(st_up == "KARNATAKA", "KA", st_up);
+                                            }
+                                            else if(full_contact.get("gst_no") != null && full_contact.get("gst_no").toString().trim().startsWith("29"))
+                                            {
+                                                pos_val = "KA";
+                                            }
+                                        }
+                                        
+                                        c_id_num = c_id_str.toLong();
+                                        insert into Customers
+                                        [
+                                            Customer_Name = clean_nm
+                                            Customer_ID = c_id_num
+                                            Customer_Type = c_type
+                                            Billing_Address = addr_str
+                                            Place_of_Supply = pos_val
+                                        ];
+                                        existing_ids.add(c_id_str);
+                                        existing_names.add(lower_nm);
+                                        inserted_count = inserted_count + 1;
+                                    }
+                                }
+                            }
+                        }
+                        
+                        page_ctx = books_resp.get("page_context");
+                        if(page_ctx != null && page_ctx.get("has_more_page") != null)
+                        {
+                            has_more = (page_ctx.get("has_more_page") == true || page_ctx.get("has_more_page").toString() == "true");
+                        }
+                        else
+                        {
+                            has_more = false;
+                        }
+                    }
+                    else
+                    {
+                        api_msg = "Failed to fetch Zoho Books contacts (page " + page_no + ").";
+                        if(books_resp != null && books_resp.get("message") != null)
+                        {
+                            api_msg = books_resp.get("message").toString();
+                        }
+                        info thisapp.format_error_log("import_new_customers", "scripts/02_customers/report_all_customers/5_5_All_Customers_customaction_import_new.deluge", "All_Customers -> Sync New from Books", "55", "Books API Error", api_msg, "page=" + page_no);
+                        has_more = false;
+                    }
+                }
+            }
+        }
+        info "Import Customers: Added " + inserted_count + " new customer(s) from Zoho Books.";
+        openUrl("#Report:All_Customers", "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("import_new_customers", "scripts/02_customers/report_all_customers/5_5_All_Customers_customaction_import_new.deluge", "All_Customers -> Sync New from Books", "" + e.lineNo, "" + e.type, "" + e.message, "inserted_count=" + inserted_count);
+        info err_log;
+    }
+}

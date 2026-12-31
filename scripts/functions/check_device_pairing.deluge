@@ -1,0 +1,112 @@
+map check_device_pairing(int cu_pm_id, int ov_pm_id)
+{
+    // ==============================================================================
+    // Module Name  : Deployments / Devices (Shared Pairing Guard)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Deployments, Swap_Devices, handle_swap_devices,
+    //                and open_deploy_devices
+    // File Path    : scripts/functions/check_device_pairing.deluge
+    // Fields Used  : [Product_Model_Name]
+    // Cross-Forms  : [Product_Models]
+    // Purpose      : Validates hardware compatibility between a Control Unit's
+    //                Product_Model and an Overlay's Product_Model, and returns
+    //                the effective Product_Model ID for Rental_Item resolution.
+    //                Allows exact model matches and Eturnal One family variants
+    //                (e.g., Eturnal One CU + Eturnal One with foam OV); blocks
+    //                cross-family pairs (e.g., Altern4 CU + Eturnal One OV).
+    // Optimization : Zero DB queries when models match or one is null; 1 batched
+    //                Product_Models query when models differ.
+    // ==============================================================================
+    res = map();
+    res.put("compatible", "true");
+    res.put("cu_model", "");
+    res.put("ov_model", "");
+    res.put("effective_pm_id", null);
+    res.put("reason", "");
+    try
+    {
+        if(cu_pm_id == null && ov_pm_id == null)
+        {
+            return res;
+        }
+        if(cu_pm_id != null && ov_pm_id == null)
+        {
+            res.put("effective_pm_id", cu_pm_id);
+            return res;
+        }
+        if(cu_pm_id == null && ov_pm_id != null)
+        {
+            res.put("effective_pm_id", ov_pm_id);
+            return res;
+        }
+        if(cu_pm_id == ov_pm_id)
+        {
+            res.put("effective_pm_id", cu_pm_id);
+            return res;
+        }
+        
+        pm_ids = list();
+        pm_ids.add(cu_pm_id);
+        pm_ids.add(ov_pm_id);
+        cu_name = "";
+        ov_name = "";
+        for each pm in Product_Models[ID in pm_ids]
+        {
+            pm_nm = "";
+            if(pm.Product_Model_Name != null)
+            {
+                pm_nm = pm.Product_Model_Name.trim();
+            }
+            if(pm.ID == cu_pm_id)
+            {
+                cu_name = pm_nm;
+            }
+            if(pm.ID == ov_pm_id)
+            {
+                ov_name = pm_nm;
+            }
+        }
+        res.put("cu_model", cu_name);
+        res.put("ov_model", ov_name);
+        
+        cu_up = cu_name.toUpperCase();
+        ov_up = ov_name.toUpperCase();
+        
+        // Allow Eturnal One family variants sharing the same ET pump (e.g. Eturnal One + Eturnal One with foam)
+        is_et_family = (cu_up.startsWith("ETURNAL ONE") && ov_up.startsWith("ETURNAL ONE"));
+        if(is_et_family)
+        {
+            // Prefer the higher-tier / variant model (e.g. Eturnal One with foam) for Rental_Item resolution
+            eff_id = ov_pm_id;
+            if(ov_up == "ETURNAL ONE" && cu_up != "ETURNAL ONE")
+            {
+                eff_id = cu_pm_id;
+            }
+            res.put("effective_pm_id", eff_id);
+        }
+        else
+        {
+            cu_lbl = cu_name;
+            if(cu_lbl == "")
+            {
+                cu_lbl = "Model #" + cu_pm_id;
+            }
+            ov_lbl = ov_name;
+            if(ov_lbl == "")
+            {
+                ov_lbl = "Model #" + ov_pm_id;
+            }
+            res.put("compatible", "false");
+            res.put("reason", "Hardware Model Mismatch: Control Unit (" + cu_lbl + ") cannot be paired with Overlay (" + ov_lbl + ").");
+        }
+    }
+    catch (e)
+    {
+        ctx = "cu_pm_id=" + cu_pm_id + " | ov_pm_id=" + ov_pm_id;
+        err_log = thisapp.format_error_log("check_device_pairing", "scripts/functions/check_device_pairing.deluge", "Shared Pairing Guard", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+        res.put("compatible", "false");
+        res.put("reason", err_log);
+        res.put("_error", err_log);
+    }
+    return res;
+}

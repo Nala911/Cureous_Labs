@@ -1,0 +1,26 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created or Edited -> Field Actions -> Sale_Date -> On User Input
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/2_5_Warranty_CAMC_onuserinput_sale_date.deluge
+// Fields Used  : [Coverage_Type, Sale_Date, Start_Date, Duration_Years, End_Date]
+// Cross-Forms  : None
+// Purpose      : For Standard Warranty records, shifting Sale_Date aligns
+//                Start_Date and recomputes End_Date from Duration_Years.
+// Optimization : Pure in-memory date calculation. Zero DB queries.
+// ==============================================================================
+
+if(input.Coverage_Type == "Standard Warranty" && input.Sale_Date != null)
+{
+    input.Start_Date = input.Sale_Date;
+    yrs_v = 1.0;
+    if(input.Duration_Years != null && input.Duration_Years > 0)
+    {
+        yrs_v = input.Duration_Years;
+    }
+    tot_m = (yrs_v * 12).round(0).toLong();
+    if(tot_m > 0)
+    {
+        input.End_Date = input.Start_Date.addMonth(tot_m).subDay(1);
+    }
+}

@@ -3,7 +3,7 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Billing_Action -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_5_Mark_Deployments_Billed_onuserinput_billing_action.deluge
-// Fields Used  : [Deployments, Billing_Mode_Filter, Device_Usages, Customer, Invoice_Date, Billing_Action, Validation, Invoice_Preview]
+// Fields Used  : [Deployments, Billing_Mode_Filter, Device_Usages, Customer, Invoice_Date, Billing_Action, Manual_Invoice_Ref, Validation, Invoice_Preview]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
 // Purpose      : Copies selected Deployments safely into a typed list, reveals
 //                and renders Invoice_Preview only when Fixed Monthly + Dry Run
@@ -41,6 +41,31 @@ else
 }
 
 val_res = thisapp.validate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, eff_mode, input.Invoice_Date, eff_act);
+
+if(eff_act == "Waive / Clear Pending")
+{
+    hide Invoice_Date;
+}
+else
+{
+    show Invoice_Date;
+    enable Invoice_Date;
+    if(input.Invoice_Date == null)
+    {
+        input.Invoice_Date = zoho.currentdate;
+    }
+}
+
+if(sel_ids.size() > 0 && eff_act == "Mark as Billed")
+{
+    show Manual_Invoice_Ref;
+    enable Manual_Invoice_Ref;
+}
+else
+{
+    input.Manual_Invoice_Ref = "";
+    hide Manual_Invoice_Ref;
+}
 
 if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0 && (eff_act == "Dry Run" || eff_act == "Create Draft Invoice"))
 {

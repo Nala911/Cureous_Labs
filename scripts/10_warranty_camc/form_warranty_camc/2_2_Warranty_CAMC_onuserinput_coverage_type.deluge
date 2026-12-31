@@ -1,0 +1,120 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created -> Field Actions -> Coverage_Type -> On User Input
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/2_2_Warranty_CAMC_onuserinput_coverage_type.deluge
+// Fields Used  : [Coverage_Type, Customer, Control_Unit, Overlay, Sale_Date,
+//                 Start_Date, Duration_Years, End_Date, CAMC_Annual_Rate,
+//                 GST_Percent, GST_Amount, Total_Amount]
+// Cross-Forms  : [Devices, Product_Models]
+// Purpose      : Toggles rate/GST fields and rebuilds CU/OV pickers when
+//                switching between Standard Warranty (Stock/Idle units) and
+//                Extended CAMC (Sold units).
+// Optimization : Single Devices query matching target state.
+// ==============================================================================
+
+if(input.ID == null)
+{
+    eff_type = "Standard Warranty";
+    if(input.Coverage_Type != null && input.Coverage_Type != "")
+    {
+        eff_type = input.Coverage_Type;
+    }
+    
+    input.Control_Unit = null;
+    input.Overlay = null;
+    sel_cust = input.Customer;
+    cu_choices = list();
+    ov_choices = list();
+    
+    if(eff_type == "Standard Warranty")
+    {
+        enable Sale_Date;
+        show Sale_Date;
+        if(input.Sale_Date == null)
+        {
+            input.Sale_Date = zoho.currentdate;
+        }
+        input.Start_Date = input.Sale_Date;
+        input.Duration_Years = 1.0;
+        input.End_Date = input.Start_Date.addMonth(12).subDay(1);
+        
+        input.CAMC_Annual_Rate = null;
+        input.GST_Percent = null;
+        input.GST_Amount = null;
+        input.Total_Amount = null;
+        hide CAMC_Annual_Rate;
+        hide GST_Percent;
+        hide GST_Amount;
+        hide Total_Amount;
+        
+        for each r_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
+        {
+            if(r_dev.Device_State == "Available in Stock" || sel_cust == null || r_dev.Current_Customer == sel_cust)
+            {
+                if(r_dev.Device_Type == "Control Unit")
+                {
+                    cu_choices.add(r_dev.ID);
+                }
+                else if(r_dev.Device_Type == "Overlay")
+                {
+                    ov_choices.add(r_dev.ID);
+                }
+            }
+        }
+    }
+    else
+    {
+        disable Sale_Date;
+        show Sale_Date;
+        input.Sale_Date = null;
+        input.Start_Date = zoho.currentdate;
+        input.Duration_Years = 1.0;
+        input.End_Date = input.Start_Date.addMonth(12).subDay(1);
+        if(input.CAMC_Annual_Rate == null)
+        {
+            input.CAMC_Annual_Rate = 0.0;
+        }
+        if(input.GST_Percent == null)
+        {
+            input.GST_Percent = 18.0;
+        }
+        sub_v = (input.CAMC_Annual_Rate * input.Duration_Years).round(2);
+        gst_v = (sub_v * input.GST_Percent / 100.0).round(2);
+        input.GST_Amount = gst_v;
+        input.Total_Amount = (sub_v + gst_v).round(2);
+        
+        show CAMC_Annual_Rate;
+        enable CAMC_Annual_Rate;
+        show GST_Percent;
+        enable GST_Percent;
+        show GST_Amount;
+        show Total_Amount;
+        
+        for each s_dev in Devices[Device_State == "Sold"] sort by Serial_Number asc
+        {
+            if(sel_cust == null || s_dev.Current_Customer == sel_cust)
+            {
+                if(s_dev.Device_Type == "Control Unit")
+                {
+                    cu_choices.add(s_dev.ID);
+                }
+                else if(s_dev.Device_Type == "Overlay")
+                {
+                    ov_choices.add(s_dev.ID);
+                }
+            }
+        }
+    }
+    
+    clear Control_Unit;
+    if(cu_choices.size() > 0)
+    {
+        Control_Unit:ui.add(cu_choices);
+    }
+    clear Overlay;
+    if(ov_choices.size() > 0)
+    {
+        Overlay:ui.add(ov_choices);
+    }
+}

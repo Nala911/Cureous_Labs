@@ -1,0 +1,41 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On Success)
+// Trigger Hook : Created or Edited -> Form Actions -> On Success
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/4_Warranty_CAMC_onsuccess.deluge
+// Fields Used  : [Control_Unit, Overlay, Return_Report]
+// Cross-Forms  : [Devices, Warranty_CAMC]
+// Purpose      : Synchronizes Devices snapshot fields (Device_State = "Sold",
+//                Current_Customer, Sale_Date, Warranty_End_Date,
+//                Coverage_Valid_Till) via recompute_device_warranty and
+//                redirects cleanly back to caller report or All_Warranty_CAMC.
+// Optimization : Delegates all device updates to single batched recompute pass.
+// ==============================================================================
+
+dev_ids = list();
+if(input.Control_Unit != null)
+{
+    dev_ids.add(input.Control_Unit);
+}
+if(input.Overlay != null && !dev_ids.contains(input.Overlay))
+{
+    dev_ids.add(input.Overlay);
+}
+
+if(dev_ids.size() > 0)
+{
+    sync_err = thisapp.recompute_device_warranty(dev_ids);
+    if(sync_err != "")
+    {
+        info sync_err;
+    }
+}
+
+if(input.Return_Report != null && input.Return_Report.trim() != "")
+{
+    openUrl("#Report:" + input.Return_Report.trim(), "same window");
+}
+else
+{
+    openUrl("#Report:All_Warranty_CAMC", "same window");
+}

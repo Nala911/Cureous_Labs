@@ -1,0 +1,383 @@
+map generate_sell_device_rows(list cu_ids, list ov_ids, string existing_rows_text, int customer_id, bool sync_with_pickers)
+{
+    // ==============================================================================
+    // Module Name  : Sell Devices (Smart Pairing & Grid Generator)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Sell_Devices (On Load, Customer,
+    //                Select_Control_Units, Select_Overlays)
+    // File Path    : scripts/functions/generate_sell_device_rows.deluge
+    // Fields Used  : [Serial_Number, Device_Type, Product_Model,
+    //                 Standard_Warranty_Months, Annual_CAMC_Rate]
+    // Cross-Forms  : [Devices, Product_Models, Sell_Devices]
+    // Purpose      : Builds and preserves aligned editable Sale_Rows using
+    //                model-first CU+OV pairing, auto-filling Standard Warranty
+    //                months and Annual CAMC rate from Product_Models, and delegates
+    //                validation & grid alignment to validate_sell_device_rows.
+    // Optimization : 2 batched queries (Product_Models & Devices[ID in batch_ids]).
+    // ==============================================================================
+    header_line = "Control_Unit | Overlay | Sale_Date | Warranty_Months | Extra_CAMC_Years | Annual_CAMC_Rate | GST_% | Invoice_Ref | Notes";
+    result = map();
+    result.put("rows_text", header_line);
+    result.put("preview_text", "");
+    result.put("show_validation", "false");
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("error_alert", "");
+    result.put("resolved_csv", "");
+    
+    try
+    {
+        def_sale_str = zoho.currentdate.toString("dd-MMM-yyyy");
+        
+        // 1. Preload Product_Models warranty & CAMC defaults
+        pm_warr_map = map();
+        pm_camc_map = map();
+        for each pm_rec in Product_Models[ID != null]
+        {
+            w_m = 12;
+            if(pm_rec.Standard_Warranty_Months != null && pm_rec.Standard_Warranty_Months >= 0)
+            {
+                w_m = pm_rec.Standard_Warranty_Months.toLong();
+            }
+            pm_warr_map.put(pm_rec.ID, w_m);
+            c_r = 0.0;
+            if(pm_rec.Annual_CAMC_Rate != null && pm_rec.Annual_CAMC_Rate > 0)
+            {
+                c_r = pm_rec.Annual_CAMC_Rate.round(2);
+            }
+            pm_camc_map.put(pm_rec.ID, c_r);
+        }
+        
+        // 2. Parse existing Sale_Rows to preserve user edits
+        existing_rows = list();
+        existing_sns = list();
+        if(existing_rows_text != null && existing_rows_text.trim() != "")
+        {
+            norm_ex = existing_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+            for each raw_line in norm_ex.toList("\n")
+            {
+                l_trim = raw_line.trim();
+                if(l_trim != "")
+                {
+                    l_up = l_trim.toUpperCase();
+                    if(!(l_up.startsWith("CONTROL_UNIT") && l_up.contains("|")))
+                    {
+                        safe_l = l_trim + "|_END_";
+                        cols = safe_l.toList("|");
+                        p_cnt = cols.size() - 1;
+                        if(p_cnt >= 2)
+                        {
+                            r_cu = cols.get(0).toString().trim().toUpperCase();
+                            r_ov = cols.get(1).toString().trim().toUpperCase();
+                            r_sale = def_sale_str;
+                            if(p_cnt >= 3 && cols.get(2).toString().trim() != "")
+                            {
+                                r_sale = cols.get(2).toString().trim();
+                            }
+                            r_warr = "";
+                            if(p_cnt >= 4)
+                            {
+                                r_warr = cols.get(3).toString().trim();
+                            }
+                            r_ext = "0";
+                            if(p_cnt >= 5 && cols.get(4).toString().trim() != "")
+                            {
+                                r_ext = cols.get(4).toString().trim();
+                            }
+                            r_rate = "";
+                            if(p_cnt >= 6)
+                            {
+                                r_rate = cols.get(5).toString().trim();
+                            }
+                            r_gst = "18";
+                            if(p_cnt >= 7 && cols.get(6).toString().trim() != "")
+                            {
+                                r_gst = cols.get(6).toString().trim();
+                            }
+                            r_inv = "";
+                            if(p_cnt >= 8)
+                            {
+                                r_inv = cols.get(7).toString().trim();
+                            }
+                            r_notes = "";
+                            if(p_cnt >= 9)
+                            {
+                                r_notes = cols.get(8).toString().trim();
+                            }
+                            if(r_cu != "" || r_ov != "")
+                            {
+                                row_m = map();
+                                row_m.put("cu", r_cu);
+                                row_m.put("ov", r_ov);
+                                row_m.put("sale_dt", r_sale);
+                                row_m.put("warr_m", r_warr);
+                                row_m.put("ext_yrs", r_ext);
+                                row_m.put("rate", r_rate);
+                                row_m.put("gst_pct", r_gst);
+                                row_m.put("inv_ref", r_inv);
+                                row_m.put("notes", r_notes);
+                                existing_rows.add(row_m);
+                                if(r_cu != "" && !existing_sns.contains(r_cu))
+                                {
+                                    existing_sns.add(r_cu);
+                                }
+                                if(r_ov != "" && !existing_sns.contains(r_ov))
+                                {
+                                    existing_sns.add(r_ov);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
+        // 3. Batch fetch picked CUs & OVs
+        batch_ids = list();
+        if(cu_ids != null)
+        {
+            for each cid in cu_ids
+            {
+                if(cid != null && !batch_ids.contains(cid))
+                {
+                    batch_ids.add(cid);
+                }
+            }
+        }
+        if(ov_ids != null)
+        {
+            for each oid in ov_ids
+            {
+                if(oid != null && !batch_ids.contains(oid))
+                {
+                    batch_ids.add(oid);
+                }
+            }
+        }
+        
+        cu_sn_list = list();
+        ov_sn_list = list();
+        picked_sns = list();
+        dev_pm_by_sn = map();
+        
+        if(batch_ids.size() > 0)
+        {
+            for each d_rec in Devices[ID in batch_ids] sort by Serial_Number asc
+            {
+                sn_s = d_rec.Serial_Number.trim().toUpperCase();
+                if(!picked_sns.contains(sn_s))
+                {
+                    picked_sns.add(sn_s);
+                }
+                if(d_rec.Product_Model != null)
+                {
+                    dev_pm_by_sn.put(sn_s, d_rec.Product_Model);
+                }
+                if(d_rec.Device_Type == "Control Unit" && !cu_sn_list.contains(sn_s))
+                {
+                    cu_sn_list.add(sn_s);
+                }
+                else if(d_rec.Device_Type == "Overlay" && !ov_sn_list.contains(sn_s))
+                {
+                    ov_sn_list.add(sn_s);
+                }
+            }
+        }
+        
+        // Also fetch model info for manual existing rows
+        manual_sns = list();
+        for each ex_s in existing_sns
+        {
+            if(!dev_pm_by_sn.containKey(ex_s))
+            {
+                manual_sns.add(ex_s);
+            }
+        }
+        if(manual_sns.size() > 0)
+        {
+            for each m_dev in Devices[Serial_Number in manual_sns]
+            {
+                m_sn = m_dev.Serial_Number.trim().toUpperCase();
+                if(m_dev.Product_Model != null)
+                {
+                    dev_pm_by_sn.put(m_sn, m_dev.Product_Model);
+                }
+            }
+        }
+        
+        // 4. Filter/preserve existing rows when syncing with pickers
+        kept_rows = list();
+        used_cus = list();
+        used_ovs = list();
+        for each ex in existing_rows
+        {
+            r_cu = ex.get("cu");
+            r_ov = ex.get("ov");
+            keep_cu = r_cu;
+            keep_ov = r_ov;
+            if(sync_with_pickers)
+            {
+                if(r_cu != "" && !picked_sns.contains(r_cu))
+                {
+                    keep_cu = "";
+                }
+                if(r_ov != "" && !picked_sns.contains(r_ov))
+                {
+                    keep_ov = "";
+                }
+            }
+            if(keep_cu != "" || keep_ov != "")
+            {
+                if(keep_cu != "")
+                {
+                    used_cus.add(keep_cu);
+                }
+                if(keep_ov != "")
+                {
+                    used_ovs.add(keep_ov);
+                }
+                new_ex = map();
+                new_ex.put("cu", keep_cu);
+                new_ex.put("ov", keep_ov);
+                new_ex.put("sale_dt", ex.get("sale_dt"));
+                new_ex.put("warr_m", ex.get("warr_m"));
+                new_ex.put("ext_yrs", ex.get("ext_yrs"));
+                new_ex.put("rate", ex.get("rate"));
+                new_ex.put("gst_pct", ex.get("gst_pct"));
+                new_ex.put("inv_ref", ex.get("inv_ref"));
+                new_ex.put("notes", ex.get("notes"));
+                kept_rows.add(new_ex);
+            }
+        }
+        
+        // 5. Pair any remaining newly picked CUs and OVs (model-first)
+        rem_cus = list();
+        for each c_s in cu_sn_list
+        {
+            if(!used_cus.contains(c_s))
+            {
+                rem_cus.add(c_s);
+            }
+        }
+        rem_ovs = list();
+        for each o_s in ov_sn_list
+        {
+            if(!used_ovs.contains(o_s))
+            {
+                rem_ovs.add(o_s);
+            }
+        }
+        
+        paired_ov_done = list();
+        for each c_s in rem_cus
+        {
+            c_pm = null;
+            if(dev_pm_by_sn.containKey(c_s))
+            {
+                c_pm = dev_pm_by_sn.get(c_s);
+            }
+            matched_ov = "";
+            for each o_s in rem_ovs
+            {
+                if(!paired_ov_done.contains(o_s))
+                {
+                    o_pm = null;
+                    if(dev_pm_by_sn.containKey(o_s))
+                    {
+                        o_pm = dev_pm_by_sn.get(o_s);
+                    }
+                    if(c_pm != null && o_pm != null && c_pm == o_pm)
+                    {
+                        matched_ov = o_s;
+                        paired_ov_done.add(o_s);
+                        break;
+                    }
+                }
+            }
+            
+            eff_pm = c_pm;
+            w_def = 12;
+            r_def = 0.0;
+            if(eff_pm != null)
+            {
+                if(pm_warr_map.containKey(eff_pm))
+                {
+                    w_def = pm_warr_map.get(eff_pm);
+                }
+                if(pm_camc_map.containKey(eff_pm))
+                {
+                    r_def = pm_camc_map.get(eff_pm);
+                }
+            }
+            
+            nr = map();
+            nr.put("cu", c_s);
+            nr.put("ov", matched_ov);
+            nr.put("sale_dt", def_sale_str);
+            nr.put("warr_m", "" + w_def);
+            nr.put("ext_yrs", "0");
+            nr.put("rate", "" + r_def.round(2));
+            nr.put("gst_pct", "18");
+            nr.put("inv_ref", "");
+            nr.put("notes", "");
+            kept_rows.add(nr);
+        }
+        
+        for each o_s in rem_ovs
+        {
+            if(!paired_ov_done.contains(o_s))
+            {
+                o_pm = null;
+                if(dev_pm_by_sn.containKey(o_s))
+                {
+                    o_pm = dev_pm_by_sn.get(o_s);
+                }
+                w_def = 12;
+                r_def = 0.0;
+                if(o_pm != null)
+                {
+                    if(pm_warr_map.containKey(o_pm))
+                    {
+                        w_def = pm_warr_map.get(o_pm);
+                    }
+                    if(pm_camc_map.containKey(o_pm))
+                    {
+                        r_def = pm_camc_map.get(o_pm);
+                    }
+                }
+                nr = map();
+                nr.put("cu", "");
+                nr.put("ov", o_s);
+                nr.put("sale_dt", def_sale_str);
+                nr.put("warr_m", "" + w_def);
+                nr.put("ext_yrs", "0");
+                nr.put("rate", "" + r_def.round(2));
+                nr.put("gst_pct", "18");
+                nr.put("inv_ref", "");
+                nr.put("notes", "");
+                kept_rows.add(nr);
+            }
+        }
+        
+        if(kept_rows.size() == 0)
+        {
+            return result;
+        }
+        
+        raw_grid = header_line;
+        for each kr in kept_rows
+        {
+            raw_grid = raw_grid + "\n" + kr.get("cu") + " | " + kr.get("ov") + " | " + kr.get("sale_dt") + " | " + kr.get("warr_m") + " | " + kr.get("ext_yrs") + " | " + kr.get("rate") + " | " + kr.get("gst_pct") + " | " + kr.get("inv_ref") + " | " + kr.get("notes");
+        }
+        
+        result = thisapp.validate_sell_device_rows(raw_grid, customer_id);
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("generate_sell_device_rows", "scripts/functions/generate_sell_device_rows.deluge", "Sell_Devices -> Generate Rows", "" + e.lineNo, "" + e.type, "" + e.message, "customer_id=" + customer_id);
+        result.put("_error", err_log);
+        result.put("error_alert", err_log);
+        result.put("show_validation", "true");
+    }
+    return result;
+}

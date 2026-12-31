@@ -3,12 +3,13 @@
 // Script Type  : Stateless Form Workflow (On Load)
 // Trigger Hook : Form Actions -> On Load
 // File Path    : scripts/07_deployments/stateless_close_deployments/1_Close_Deployments_onload.deluge
-// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition, Return_Report]
+// Fields Used  : [Deployments, End_Date, Collected, Return_Office, Device_Condition, Proceed_To_Billing, Return_Report]
 // Cross-Forms  : [Deployments, Offices]
 // Purpose      : Hides Return_Report helper, validates URL pre-filled
 //                Deployments IDs (excluding Closed) so native Lookup Filter
 //                handles full search without .getAll() limits, defaults End_Date
-//                and Device_Condition, and toggles Return_Office by Collected?.
+//                and Device_Condition, toggles Return_Office by Collected?, and
+//                shows Proceed_To_Billing when billable Rental cycles are present.
 // Optimization : Zero full-table query on load; queries Deployments[ID in pre_selected]
 //                only when pre-filled via Report Custom Action.
 // ==============================================================================
@@ -17,7 +18,9 @@ hide Return_Report;
 
 // 1. Silently filter URL pre-filled IDs to non-Closed records (zero popup alert)
 pre_selected = input.Deployments;
-if(pre_selected != null && !pre_selected.isEmpty())
+has_pre_sel = (pre_selected != null && !pre_selected.isEmpty());
+has_billable_rental = false;
+if(has_pre_sel)
 {
     kept_ids = list();
     for each dep in Deployments[ID in pre_selected]
@@ -25,9 +28,24 @@ if(pre_selected != null && !pre_selected.isEmpty())
         if(dep.Deployment_State != "Closed")
         {
             kept_ids.add(dep.ID);
+            if(dep.Deployment_State == "Rental" && dep.Next_Billing_From != null)
+            {
+                has_billable_rental = true;
+            }
         }
     }
     input.Deployments = kept_ids;
+}
+
+input.Proceed_To_Billing = false;
+if(has_pre_sel && !has_billable_rental)
+{
+    hide Proceed_To_Billing;
+}
+else
+{
+    show Proceed_To_Billing;
+    enable Proceed_To_Billing;
 }
 
 // 2. Default End_Date to today if empty
@@ -51,10 +69,10 @@ if(input.Collected == true)
     enable Return_Office;
     if(input.Return_Office == null)
     {
-        blr_office = Offices[Office_Name == "Bangalore Office"];
-        if(blr_office != null)
+        def_off_res = thisapp.get_default_office();
+        if(def_off_res.get("id") != null)
         {
-            input.Return_Office = blr_office.ID;
+            input.Return_Office = def_off_res.get("id");
         }
     }
 }

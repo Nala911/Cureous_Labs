@@ -1,0 +1,41 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On Delete -> Validate)
+// Trigger Hook : Deleted -> Form Actions -> On Validate
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/6_Warranty_CAMC_ondelete.deluge
+// Fields Used  : [ID, Customer, Control_Unit, Overlay, Coverage_Type]
+// Cross-Forms  : [Warranty_CAMC]
+// Purpose      : Blocks deleting a Standard Warranty record while Extended CAMC
+//                records still exist for the same device(s), preventing
+//                orphaned warranty timelines.
+// Optimization : Single indexed count query using pre-assigned variables.
+// ==============================================================================
+
+if(input.ID != null && input.Coverage_Type == "Standard Warranty")
+{
+    rec_id = input.ID;
+    cust_id = input.Customer;
+    ext_cnt = 0;
+    if(input.Control_Unit != null && input.Overlay != null)
+    {
+        cu_id = input.Control_Unit;
+        ov_id = input.Overlay;
+        ext_cnt = Warranty_CAMC[ID != rec_id && Customer == cust_id && Coverage_Type == "Extended CAMC" && (Control_Unit == cu_id || Overlay == ov_id)].count();
+    }
+    else if(input.Control_Unit != null)
+    {
+        cu_id = input.Control_Unit;
+        ext_cnt = Warranty_CAMC[ID != rec_id && Customer == cust_id && Coverage_Type == "Extended CAMC" && Control_Unit == cu_id].count();
+    }
+    else if(input.Overlay != null)
+    {
+        ov_id = input.Overlay;
+        ext_cnt = Warranty_CAMC[ID != rec_id && Customer == cust_id && Coverage_Type == "Extended CAMC" && Overlay == ov_id].count();
+    }
+    
+    if(ext_cnt > 0)
+    {
+        alert "Deletion Blocked:\n\n" + ext_cnt + " Extended CAMC record(s) exist for these device(s). Delete the Extended CAMC record(s) first.";
+        cancel delete;
+    }
+}

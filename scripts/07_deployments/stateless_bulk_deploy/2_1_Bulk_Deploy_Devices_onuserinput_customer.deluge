@@ -6,17 +6,123 @@
 // Fields Used  : [Customer, Deployment_Rows, Deployment_State, Billing_Mode,
 //                 Select_Control_Units, Select_Overlays, Validation]
 // Cross-Forms  : [Customers, Devices, Deployments]
-// Purpose      : Auto-defaults Billing_Mode from Customers.Customer_Type when
-//                Deployment_State is "Rental" and Billing_Mode is still blank,
-//                reformats Deployment_Rows if auto-filled, and refreshes Validation.
-// Optimization : Single Customer query only when Billing_Mode is blank.
+// Purpose      : Validates already-selected Select_Control_Units / Select_Overlays
+//                against the chosen Customer's Idle custody & open Deployments
+//                (clearing mismatches), relies on Native Lookup Filters for
+//                unlimited stock search (zero 200-cap :ui.add), auto-defaults
+//                Billing_Mode from Customers.Customer_Type when blank, reformats
+//                Deployment_Rows if needed, and refreshes Validation.
+// Optimization : Queries ONLY currently selected Device IDs (zero full-fleet scan).
 // ==============================================================================
 
-auto_filled = false;
-if(input.Deployment_State == "Rental" && (input.Billing_Mode == null || input.Billing_Mode == "") && input.Customer != null)
+sel_cust = input.Customer;
+kept_cus = list();
+sel_dev_ids = list();
+if(input.Select_Control_Units != null)
 {
-    c_id = input.Customer;
-    c_rec = Customers[ID == c_id];
+    for each cid in input.Select_Control_Units
+    {
+        if(cid != null)
+        {
+            kept_cus.add(cid);
+            if(!sel_dev_ids.contains(cid))
+            {
+                sel_dev_ids.add(cid);
+            }
+        }
+    }
+}
+kept_ovs = list();
+if(input.Select_Overlays != null)
+{
+    for each oid in input.Select_Overlays
+    {
+        if(oid != null)
+        {
+            kept_ovs.add(oid);
+            if(!sel_dev_ids.contains(oid))
+            {
+                sel_dev_ids.add(oid);
+            }
+        }
+    }
+}
+
+// 1. Validate only selected CU/OVs against Customer custody & open Deployments (zero 200-cap or full-fleet scan)
+new_kept_cus = list();
+new_kept_ovs = list();
+mismatch_sns = "";
+
+if(sel_dev_ids.size() > 0)
+{
+    open_dev_map = map();
+    for each op_dep in Deployments[Deployment_State != "Closed" && (Control_Unit in sel_dev_ids || Overlay in sel_dev_ids)]
+    {
+        if(op_dep.Control_Unit != null)
+        {
+            open_dev_map.put(op_dep.Control_Unit, true);
+        }
+        if(op_dep.Overlay != null)
+        {
+            open_dev_map.put(op_dep.Overlay, true);
+        }
+    }
+    
+    for each r_dev in Devices[ID in sel_dev_ids]
+    {
+        is_stock = (r_dev.Device_State == "Available in Stock");
+        is_cust_idle = (sel_cust != null && r_dev.Device_State == "Idle with Customer" && r_dev.Current_Customer == sel_cust);
+        is_sel_match = ((is_stock || sel_cust == null || is_cust_idle) && !open_dev_map.containKey(r_dev.ID));
+        
+        if(kept_cus.contains(r_dev.ID))
+        {
+            if(is_sel_match)
+            {
+                new_kept_cus.add(r_dev.ID);
+            }
+            else
+            {
+                if(mismatch_sns != "")
+                {
+                    mismatch_sns = mismatch_sns + ", ";
+                }
+                mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+            }
+        }
+        if(kept_ovs.contains(r_dev.ID))
+        {
+            if(is_sel_match)
+            {
+                new_kept_ovs.add(r_dev.ID);
+            }
+            else
+            {
+                if(mismatch_sns != "")
+                {
+                    mismatch_sns = mismatch_sns + ", ";
+                }
+                mismatch_sns = mismatch_sns + r_dev.Serial_Number;
+            }
+        }
+    }
+    
+    if(mismatch_sns != "")
+    {
+        input.Select_Control_Units = new_kept_cus;
+        input.Select_Overlays = new_kept_ovs;
+    }
+}
+
+if(mismatch_sns != "")
+{
+    alert "Custody / Conflict Cleared:\n\nDevice(s) removed from pickers because they belong to another customer or an open deployment: " + mismatch_sns + ".";
+}
+
+// 2. Auto-default Billing_Mode from Customer_Type when Deployment_State is Rental & Billing_Mode is blank
+auto_filled = false;
+if(input.Deployment_State == "Rental" && (input.Billing_Mode == null || input.Billing_Mode == "") && sel_cust != null)
+{
+    c_rec = Customers[ID == sel_cust];
     if(c_rec != null && c_rec.Customer_Type != null)
     {
         if(c_rec.Customer_Type == "Business")
@@ -32,7 +138,7 @@ if(input.Deployment_State == "Rental" && (input.Billing_Mode == null || input.Bi
     }
 }
 
-if(auto_filled)
+if(auto_filled || mismatch_sns != "")
 {
     gen_res = thisapp.generate_bulk_deployment_rows(input.Select_Control_Units, input.Select_Overlays, input.Deployment_Rows, input.Customer, input.Deployment_State, input.Billing_Mode, "", false);
     input.Deployment_Rows = gen_res.get("rows_text");

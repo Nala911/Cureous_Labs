@@ -1,0 +1,617 @@
+map validate_extend_camc_rows(string camc_rows_text, int customer_id)
+{
+    // ==============================================================================
+    // Module Name  : Extend CAMC (Live Validator & HTML Preview Formatter)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Extend_CAMC -> CAMC_Rows On User Input,
+    //                generate_extend_camc_rows, and handle_extend_camc
+    // File Path    : scripts/functions/validate_extend_camc_rows.deluge
+    // Fields Used  : [Serial_Number, Device_Type, Product_Model, Device_State,
+    //                 Current_Customer, Coverage_Valid_Till, Annual_CAMC_Rate]
+    // Cross-Forms  : [Devices, Product_Models, Extend_CAMC]
+    // Purpose      : Parses and validates tabular CAMC_Rows:
+    //                Control_Unit | Overlay | Start_Date | CAMC_Years | Annual_Rate | GST_% | Invoice_Ref | Notes
+    //                Enforces Devices are currently 'Sold' to customer_id,
+    //                aligns spaces via format_aligned_grid, and renders an issue-only
+    //                Rich Text HTML Validation dashboard (hidden at 0 errors).
+    // Optimization : Batched queries for Devices & Product_Models (zero loop queries).
+    // ==============================================================================
+    header_line = "Control_Unit | Overlay | Start_Date | CAMC_Years | Annual_Rate | GST_% | Invoice_Ref | Notes";
+    result = map();
+    result.put("rows_text", header_line);
+    result.put("preview_text", "");
+    result.put("show_validation", "false");
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("error_alert", "");
+    result.put("resolved_csv", "");
+    
+    try
+    {
+        if(camc_rows_text == null || camc_rows_text.trim() == "")
+        {
+            return result;
+        }
+        
+        // 1. Preload Product_Models annual CAMC defaults
+        pm_camc_map = map();
+        for each pm_rec in Product_Models[ID != null]
+        {
+            c_r = 0.0;
+            if(pm_rec.Annual_CAMC_Rate != null && pm_rec.Annual_CAMC_Rate > 0)
+            {
+                c_r = pm_rec.Annual_CAMC_Rate.round(2);
+            }
+            pm_camc_map.put(pm_rec.ID, c_r);
+        }
+        
+        // 2. Date lookup maps
+        mon_num = map();
+        mon_num.put("JAN", 1);
+        mon_num.put("FEB", 2);
+        mon_num.put("MAR", 3);
+        mon_num.put("APR", 4);
+        mon_num.put("MAY", 5);
+        mon_num.put("JUN", 6);
+        mon_num.put("JUL", 7);
+        mon_num.put("AUG", 8);
+        mon_num.put("SEP", 9);
+        mon_num.put("OCT", 10);
+        mon_num.put("NOV", 11);
+        mon_num.put("DEC", 12);
+        
+        mon_title = map();
+        mon_title.put("JAN", "Jan");
+        mon_title.put("FEB", "Feb");
+        mon_title.put("MAR", "Mar");
+        mon_title.put("APR", "Apr");
+        mon_title.put("MAY", "May");
+        mon_title.put("JUN", "Jun");
+        mon_title.put("JUL", "Jul");
+        mon_title.put("AUG", "Aug");
+        mon_title.put("SEP", "Sep");
+        mon_title.put("OCT", "Oct");
+        mon_title.put("NOV", "Nov");
+        mon_title.put("DEC", "Dec");
+        
+        def_start_dt = zoho.currentdate;
+        
+        // 3. Parse rows & collect serials
+        norm_text = camc_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+        raw_lines = norm_text.toList("\n");
+        
+        parsed_rows = list();
+        syntax_line_map = map();
+        row_order_nums = list();
+        row_errors = list();
+        sn_lookup = list();
+        
+        row_num = 0;
+        for each raw_line in raw_lines
+        {
+            trimmed = raw_line.trim();
+            if(trimmed != "")
+            {
+                up_line = trimmed.toUpperCase();
+                if(!(up_line.startsWith("CONTROL_UNIT") && up_line.contains("|")))
+                {
+                    row_num = row_num + 1;
+                    row_order_nums.add(row_num);
+                    safe_line = trimmed + "|_END_";
+                    parts = safe_line.toList("|");
+                    col_cnt = parts.size() - 1;
+                    if(col_cnt < 2)
+                    {
+                        row_errors.add("Row " + row_num + ": Expected 'Control_Unit | Overlay | Start_Date | CAMC_Years | Annual_Rate | GST_% | Invoice_Ref | Notes'.");
+                        syntax_line_map.put(row_num, trimmed);
+                    }
+                    else
+                    {
+                        cu_sn = parts.get(0).toString().trim().toUpperCase();
+                        ov_sn = parts.get(1).toString().trim().toUpperCase();
+                        r_start = "";
+                        if(col_cnt >= 3)
+                        {
+                            r_start = parts.get(2).toString().trim();
+                        }
+                        r_yrs = "1";
+                        if(col_cnt >= 4 && parts.get(3).toString().trim() != "")
+                        {
+                            r_yrs = parts.get(3).toString().trim();
+                        }
+                        r_rate = "";
+                        if(col_cnt >= 5)
+                        {
+                            r_rate = parts.get(4).toString().trim();
+                        }
+                        r_gst = "18";
+                        if(col_cnt >= 6 && parts.get(5).toString().trim() != "")
+                        {
+                            r_gst = parts.get(5).toString().trim();
+                        }
+                        r_inv = "";
+                        if(col_cnt >= 7)
+                        {
+                            r_inv = parts.get(6).toString().trim();
+                        }
+                        r_notes = "";
+                        if(col_cnt >= 8)
+                        {
+                            r_notes = parts.get(7).toString().trim();
+                        }
+                        
+                        if(cu_sn != "" && !sn_lookup.contains(cu_sn))
+                        {
+                            sn_lookup.add(cu_sn);
+                        }
+                        if(ov_sn != "" && !sn_lookup.contains(ov_sn))
+                        {
+                            sn_lookup.add(ov_sn);
+                        }
+                        
+                        r_map = map();
+                        r_map.put("num", row_num);
+                        r_map.put("cu", cu_sn);
+                        r_map.put("ov", ov_sn);
+                        r_map.put("start_dt", r_start);
+                        r_map.put("yrs", r_yrs);
+                        r_map.put("rate", r_rate);
+                        r_map.put("gst_pct", r_gst);
+                        r_map.put("inv_ref", r_inv);
+                        r_map.put("notes", r_notes);
+                        parsed_rows.add(r_map);
+                    }
+                }
+            }
+        }
+        
+        if(row_num == 0)
+        {
+            return result;
+        }
+        
+        // 4. Batch fetch Devices
+        dev_id_map = map();
+        dev_sn_map = map();
+        dev_type_map = map();
+        dev_state_map = map();
+        dev_cust_map = map();
+        dev_pm_map = map();
+        dev_cov_map = map();
+        dev_sale_map = map();
+        
+        if(sn_lookup.size() > 0)
+        {
+            for each d_rec in Devices[Serial_Number in sn_lookup]
+            {
+                sn_key = d_rec.Serial_Number.trim().toUpperCase();
+                dev_id_map.put(sn_key, d_rec.ID);
+                dev_sn_map.put(sn_key, d_rec.Serial_Number.trim());
+                dev_type_map.put(sn_key, d_rec.Device_Type);
+                dev_state_map.put(sn_key, d_rec.Device_State);
+                if(d_rec.Current_Customer != null)
+                {
+                    dev_cust_map.put(sn_key, d_rec.Current_Customer);
+                }
+                if(d_rec.Product_Model != null)
+                {
+                    dev_pm_map.put(sn_key, d_rec.Product_Model);
+                }
+                if(d_rec.Coverage_Valid_Till != null)
+                {
+                    dev_cov_map.put(sn_key, d_rec.Coverage_Valid_Till);
+                }
+                if(d_rec.Sale_Date != null)
+                {
+                    dev_sale_map.put(sn_key, d_rec.Sale_Date);
+                }
+            }
+        }
+        
+        // 5. Row-by-row validation
+        seen_cus = map();
+        seen_ovs = map();
+        seen_sold_custs = list();
+        out_line_by_num = map();
+        resolved_lines = list();
+        
+        for each r_info in parsed_rows
+        {
+            r_no = r_info.get("num");
+            cu_sn = r_info.get("cu");
+            ov_sn = r_info.get("ov");
+            r_start = r_info.get("start_dt");
+            r_yrs = r_info.get("yrs");
+            r_rate = r_info.get("rate");
+            r_gst = r_info.get("gst_pct");
+            r_inv = r_info.get("inv_ref").replaceAll("\\|", " ").trim();
+            r_notes = r_info.get("notes").replaceAll("\\|", " ").trim();
+            r_ok = true;
+            
+            cu_id_val = "0";
+            ov_id_val = "0";
+            cu_pm = null;
+            ov_pm = null;
+            res_cu_sn = cu_sn;
+            res_ov_sn = ov_sn;
+            max_cov_dt = null;
+            min_sale_dt = null;
+            
+            if(cu_sn == "" && ov_sn == "")
+            {
+                row_errors.add("Row " + r_no + ": Both Control_Unit and Overlay cannot be blank.");
+                r_ok = false;
+            }
+            
+            if(cu_sn != "")
+            {
+                if(!dev_id_map.containKey(cu_sn))
+                {
+                    row_errors.add("Row " + r_no + ": Control Unit '" + cu_sn + "' not found in Devices.");
+                    r_ok = false;
+                }
+                else
+                {
+                    cu_rec_sn = dev_sn_map.get(cu_sn);
+                    res_cu_sn = cu_rec_sn;
+                    cu_id_val = "" + dev_id_map.get(cu_sn);
+                    if(dev_pm_map.containKey(cu_sn))
+                    {
+                        cu_pm = dev_pm_map.get(cu_sn);
+                    }
+                    if(dev_cov_map.containKey(cu_sn))
+                    {
+                        c_dt = dev_cov_map.get(cu_sn);
+                        if(max_cov_dt == null || c_dt > max_cov_dt)
+                        {
+                            max_cov_dt = c_dt;
+                        }
+                    }
+                    if(dev_sale_map.containKey(cu_sn))
+                    {
+                        min_sale_dt = dev_sale_map.get(cu_sn);
+                    }
+                    if(dev_type_map.get(cu_sn) != "Control Unit")
+                    {
+                        row_errors.add("Row " + r_no + ": '" + cu_rec_sn + "' is an Overlay, not a Control Unit.");
+                        r_ok = false;
+                    }
+                    else if(dev_state_map.get(cu_sn) != "Sold")
+                    {
+                        row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' is '" + dev_state_map.get(cu_sn) + "' (CAMC extends only 'Sold' devices).");
+                        r_ok = false;
+                    }
+                    else if(dev_cust_map.containKey(cu_sn))
+                    {
+                        c_own = dev_cust_map.get(cu_sn);
+                        if(!seen_sold_custs.contains(c_own))
+                        {
+                            seen_sold_custs.add(c_own);
+                        }
+                        if(customer_id != null && c_own != customer_id)
+                        {
+                            row_errors.add("Row " + r_no + ": CU '" + cu_rec_sn + "' belongs to a different Customer.");
+                            r_ok = false;
+                        }
+                    }
+                    if(seen_cus.containKey(cu_sn))
+                    {
+                        row_errors.add("Row " + r_no + ": Duplicate CU '" + cu_rec_sn + "' (also on Row " + seen_cus.get(cu_sn) + ").");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        seen_cus.put(cu_sn, r_no);
+                    }
+                }
+            }
+            
+            if(ov_sn != "")
+            {
+                if(!dev_id_map.containKey(ov_sn))
+                {
+                    row_errors.add("Row " + r_no + ": Overlay '" + ov_sn + "' not found in Devices.");
+                    r_ok = false;
+                }
+                else
+                {
+                    ov_rec_sn = dev_sn_map.get(ov_sn);
+                    res_ov_sn = ov_rec_sn;
+                    ov_id_val = "" + dev_id_map.get(ov_sn);
+                    if(dev_pm_map.containKey(ov_sn))
+                    {
+                        ov_pm = dev_pm_map.get(ov_sn);
+                    }
+                    if(dev_cov_map.containKey(ov_sn))
+                    {
+                        o_dt = dev_cov_map.get(ov_sn);
+                        if(max_cov_dt == null || o_dt > max_cov_dt)
+                        {
+                            max_cov_dt = o_dt;
+                        }
+                    }
+                    if(min_sale_dt == null && dev_sale_map.containKey(ov_sn))
+                    {
+                        min_sale_dt = dev_sale_map.get(ov_sn);
+                    }
+                    if(dev_type_map.get(ov_sn) != "Overlay")
+                    {
+                        row_errors.add("Row " + r_no + ": '" + ov_rec_sn + "' is a Control Unit, not an Overlay.");
+                        r_ok = false;
+                    }
+                    else if(dev_state_map.get(ov_sn) != "Sold")
+                    {
+                        row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is '" + dev_state_map.get(ov_sn) + "' (CAMC extends only 'Sold' devices).");
+                        r_ok = false;
+                    }
+                    else if(dev_cust_map.containKey(ov_sn))
+                    {
+                        o_own = dev_cust_map.get(ov_sn);
+                        if(!seen_sold_custs.contains(o_own))
+                        {
+                            seen_sold_custs.add(o_own);
+                        }
+                        if(customer_id != null && o_own != customer_id)
+                        {
+                            row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' belongs to a different Customer.");
+                            r_ok = false;
+                        }
+                    }
+                    if(seen_ovs.containKey(ov_sn))
+                    {
+                        row_errors.add("Row " + r_no + ": Duplicate OV '" + ov_rec_sn + "' (also on Row " + seen_ovs.get(ov_sn) + ").");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        seen_ovs.put(ov_sn, r_no);
+                    }
+                }
+            }
+            
+            if(cu_pm != null && ov_pm != null)
+            {
+                pair_res = thisapp.check_device_pairing(cu_pm, ov_pm);
+                if(pair_res.get("compatible") != "true")
+                {
+                    row_errors.add("Row " + r_no + ": " + pair_res.get("reason"));
+                    r_ok = false;
+                }
+            }
+            
+            // Auto-fill Start_Date & Annual_Rate if blank
+            if(r_start == "")
+            {
+                if(max_cov_dt != null && max_cov_dt >= def_start_dt)
+                {
+                    r_start = max_cov_dt.addDay(1).toString("dd-MMM-yyyy");
+                }
+                else
+                {
+                    r_start = def_start_dt.toString("dd-MMM-yyyy");
+                }
+            }
+            if(r_rate == "")
+            {
+                def_r = 0.0;
+                if(cu_pm != null && pm_camc_map.containKey(cu_pm) && pm_camc_map.get(cu_pm) > def_r)
+                {
+                    def_r = pm_camc_map.get(cu_pm);
+                }
+                if(ov_pm != null && pm_camc_map.containKey(ov_pm) && pm_camc_map.get(ov_pm) > def_r)
+                {
+                    def_r = pm_camc_map.get(ov_pm);
+                }
+                r_rate = "" + def_r.round(2);
+            }
+            
+            // Validate Start_Date
+            norm_start_s = r_start;
+            dp = r_start.toList("-");
+            if(dp.size() != 3)
+            {
+                row_errors.add("Row " + r_no + ": Invalid Start_Date '" + r_start + "'. Use dd-MMM-yyyy (e.g., 01-Jan-2028).");
+                r_ok = false;
+            }
+            else
+            {
+                dd_s = dp.get(0).trim();
+                dm_s = dp.get(1).trim().toUpperCase();
+                dy_s = dp.get(2).trim();
+                if(!dd_s.isNumber() || !dy_s.isNumber() || dy_s.length() != 4 || !mon_num.containKey(dm_s))
+                {
+                    row_errors.add("Row " + r_no + ": Invalid Start_Date '" + r_start + "'. Use dd-MMM-yyyy.");
+                    r_ok = false;
+                }
+                else
+                {
+                    dd_n = dd_s.toLong();
+                    dm_n = mon_num.get(dm_s);
+                    dy_n = dy_s.toLong();
+                    max_d = 31;
+                    if(dm_n == 4 || dm_n == 6 || dm_n == 9 || dm_n == 11)
+                    {
+                        max_d = 30;
+                    }
+                    else if(dm_n == 2)
+                    {
+                        max_d = 28;
+                        if((dy_n % 4 == 0 && dy_n % 100 != 0) || (dy_n % 400 == 0))
+                        {
+                            max_d = 29;
+                        }
+                    }
+                    if(dd_n < 1 || dd_n > max_d || dy_n < 2000 || dy_n > 2099)
+                    {
+                        row_errors.add("Row " + r_no + ": Start_Date out of range '" + r_start + "'.");
+                        r_ok = false;
+                    }
+                    else
+                    {
+                        dd_pad = "" + dd_n;
+                        if(dd_n < 10)
+                        {
+                            dd_pad = "0" + dd_n;
+                        }
+                        norm_start_s = dd_pad + "-" + mon_title.get(dm_s) + "-" + dy_n;
+                    }
+                }
+            }
+            
+            // Validate CAMC_Years, Annual_Rate & GST_%
+            yrs_val = 1.0;
+            if(!r_yrs.isDecimal() && !r_yrs.isNumber())
+            {
+                row_errors.add("Row " + r_no + ": CAMC_Years '" + r_yrs + "' must be numeric (e.g., 1, 2).");
+                r_ok = false;
+            }
+            else
+            {
+                yrs_val = r_yrs.toDecimal().round(2);
+                if(yrs_val <= 0 || yrs_val > 20)
+                {
+                    row_errors.add("Row " + r_no + ": CAMC_Years must be > 0 and <= 20.");
+                    r_ok = false;
+                }
+                else if((yrs_val * 12).round(0).toLong() < 1)
+                {
+                    row_errors.add("Row " + r_no + ": CAMC_Years must cover at least 1 month.");
+                    r_ok = false;
+                }
+            }
+            
+            rate_val = 0.0;
+            if(!r_rate.isDecimal() && !r_rate.isNumber())
+            {
+                row_errors.add("Row " + r_no + ": Annual_Rate '" + r_rate + "' must be numeric.");
+                r_ok = false;
+            }
+            else
+            {
+                rate_val = r_rate.toDecimal().round(2);
+                if(rate_val < 0)
+                {
+                    row_errors.add("Row " + r_no + ": Annual_Rate cannot be negative.");
+                    r_ok = false;
+                }
+                r_rate = "" + rate_val;
+            }
+            
+            gst_val = 18.0;
+            if(!r_gst.isDecimal() && !r_gst.isNumber())
+            {
+                row_errors.add("Row " + r_no + ": GST_% '" + r_gst + "' must be numeric (e.g., 18 or 5).");
+                r_ok = false;
+            }
+            else
+            {
+                gst_val = r_gst.toDecimal().round(2);
+                if(gst_val < 0 || gst_val > 100)
+                {
+                    row_errors.add("Row " + r_no + ": GST_% must be between 0 and 100.");
+                    r_ok = false;
+                }
+                r_gst = "" + gst_val;
+            }
+            
+            sale_s_out = norm_start_s;
+            if(min_sale_dt != null)
+            {
+                sale_s_out = min_sale_dt.toString("dd-MMM-yyyy");
+            }
+            
+            out_line = res_cu_sn + " | " + res_ov_sn + " | " + norm_start_s + " | " + r_yrs + " | " + r_rate + " | " + r_gst + " | " + r_inv + " | " + r_notes;
+            out_line_by_num.put(r_no, out_line);
+            
+            if(r_ok)
+            {
+                resolved_lines.add(cu_id_val + "|" + ov_id_val + "|" + res_cu_sn + "|" + res_ov_sn + "|" + norm_start_s + "|" + yrs_val + "|" + rate_val + "|" + gst_val + "|" + r_inv + "|" + r_notes + "|" + sale_s_out);
+            }
+        }
+        
+        if(seen_sold_custs.size() > 1)
+        {
+            row_errors.add("Batch Customer Conflict: Selected Sold devices belong to " + seen_sold_custs.size() + " different customers.");
+        }
+        
+        grid_lines = list();
+        grid_lines.add(header_line);
+        for each idx_num in row_order_nums
+        {
+            if(syntax_line_map.containKey(idx_num))
+            {
+                grid_lines.add(syntax_line_map.get(idx_num));
+            }
+            else if(out_line_by_num.containKey(idx_num))
+            {
+                grid_lines.add(out_line_by_num.get(idx_num));
+            }
+        }
+        aligned_rows_text = thisapp.format_aligned_grid(grid_lines);
+        result.put("rows_text", aligned_rows_text);
+        
+        is_ok = (row_num > 0 && row_errors.size() == 0);
+        preview_out = "";
+        show_val = "false";
+        if(row_errors.size() > 0)
+        {
+            show_val = "true";
+            preview_out = "<div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;font-size:12.5px;line-height:1.45;'>";
+            preview_out = preview_out + "<div style='background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;'>";
+            preview_out = preview_out + "<div style='font-weight:700;font-size:12.5px;margin-bottom:5px;'>Fix " + row_errors.size() + " Issue(s):</div><ol style='margin:0;padding-left:18px;'>";
+            for each e_line in row_errors
+            {
+                preview_out = preview_out + "<li style='margin-bottom:3px;'>" + e_line + "</li>";
+            }
+            preview_out = preview_out + "</ol></div></div>";
+        }
+        
+        alert_str = "";
+        if(row_errors.size() > 0)
+        {
+            alert_str = "Cannot Submit CAMC Extension (" + row_errors.size() + " issue(s) found):\n\n";
+            shown = 0;
+            for each e_line in row_errors
+            {
+                if(shown < 8)
+                {
+                    shown = shown + 1;
+                    alert_str = alert_str + "- " + e_line + "\n";
+                }
+            }
+            if(row_errors.size() > 8)
+            {
+                rem = row_errors.size() - 8;
+                alert_str = alert_str + "...and " + rem + " more.";
+            }
+        }
+        
+        resolved_out = "";
+        if(is_ok && resolved_lines.size() > 0)
+        {
+            for each rl in resolved_lines
+            {
+                if(resolved_out != "")
+                {
+                    resolved_out = resolved_out + "\n";
+                }
+                resolved_out = resolved_out + rl;
+            }
+        }
+        
+        result.put("preview_text", preview_out);
+        result.put("show_validation", show_val);
+        result.put("is_valid", is_ok.toString());
+        result.put("has_data_rows", (row_num > 0).toString());
+        result.put("error_alert", alert_str);
+        result.put("resolved_csv", resolved_out);
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("validate_extend_camc_rows", "scripts/functions/validate_extend_camc_rows.deluge", "Extend_CAMC -> Validation", "" + e.lineNo, "" + e.type, "" + e.message, "customer_id=" + customer_id);
+        result.put("_error", err_log);
+        result.put("error_alert", err_log);
+        result.put("show_validation", "true");
+    }
+    return result;
+}

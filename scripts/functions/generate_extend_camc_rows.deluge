@@ -1,0 +1,380 @@
+map generate_extend_camc_rows(list cu_ids, list ov_ids, string existing_rows_text, int customer_id, bool sync_with_pickers)
+{
+    // ==============================================================================
+    // Module Name  : Extend CAMC (Smart Pairing & Grid Generator)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Extend_CAMC (On Load, Customer,
+    //                Select_Control_Units, Select_Overlays)
+    // File Path    : scripts/functions/generate_extend_camc_rows.deluge
+    // Fields Used  : [Serial_Number, Device_Type, Product_Model, Coverage_Valid_Till,
+    //                 Annual_CAMC_Rate]
+    // Cross-Forms  : [Devices, Product_Models, Extend_CAMC]
+    // Purpose      : Builds and preserves aligned editable CAMC_Rows using
+    //                model-and-expiry-first CU+OV pairing, auto-continuing active
+    //                coverage on Coverage_Valid_Till + 1 day (or today if expired),
+    //                and pre-filling Annual_Rate from Product_Models.
+    // Optimization : 2 batched queries (Product_Models & Devices[ID in batch_ids]).
+    // ==============================================================================
+    header_line = "Control_Unit | Overlay | Start_Date | CAMC_Years | Annual_Rate | GST_% | Invoice_Ref | Notes";
+    result = map();
+    result.put("rows_text", header_line);
+    result.put("preview_text", "");
+    result.put("show_validation", "false");
+    result.put("is_valid", "false");
+    result.put("has_data_rows", "false");
+    result.put("error_alert", "");
+    result.put("resolved_csv", "");
+    
+    try
+    {
+        def_today = zoho.currentdate;
+        
+        // 1. Preload Product_Models annual CAMC defaults
+        pm_camc_map = map();
+        for each pm_rec in Product_Models[ID != null]
+        {
+            c_r = 0.0;
+            if(pm_rec.Annual_CAMC_Rate != null && pm_rec.Annual_CAMC_Rate > 0)
+            {
+                c_r = pm_rec.Annual_CAMC_Rate.round(2);
+            }
+            pm_camc_map.put(pm_rec.ID, c_r);
+        }
+        
+        // 2. Parse existing CAMC_Rows to preserve edits
+        existing_rows = list();
+        if(existing_rows_text != null && existing_rows_text.trim() != "")
+        {
+            norm_ex = existing_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+            for each raw_line in norm_ex.toList("\n")
+            {
+                l_trim = raw_line.trim();
+                if(l_trim != "")
+                {
+                    l_up = l_trim.toUpperCase();
+                    if(!(l_up.startsWith("CONTROL_UNIT") && l_up.contains("|")))
+                    {
+                        safe_l = l_trim + "|_END_";
+                        cols = safe_l.toList("|");
+                        p_cnt = cols.size() - 1;
+                        if(p_cnt >= 2)
+                        {
+                            r_cu = cols.get(0).toString().trim().toUpperCase();
+                            r_ov = cols.get(1).toString().trim().toUpperCase();
+                            r_start = "";
+                            if(p_cnt >= 3)
+                            {
+                                r_start = cols.get(2).toString().trim();
+                            }
+                            r_yrs = "1";
+                            if(p_cnt >= 4 && cols.get(3).toString().trim() != "")
+                            {
+                                r_yrs = cols.get(3).toString().trim();
+                            }
+                            r_rate = "";
+                            if(p_cnt >= 5)
+                            {
+                                r_rate = cols.get(4).toString().trim();
+                            }
+                            r_gst = "18";
+                            if(p_cnt >= 6 && cols.get(5).toString().trim() != "")
+                            {
+                                r_gst = cols.get(5).toString().trim();
+                            }
+                            r_inv = "";
+                            if(p_cnt >= 7)
+                            {
+                                r_inv = cols.get(6).toString().trim();
+                            }
+                            r_notes = "";
+                            if(p_cnt >= 8)
+                            {
+                                r_notes = cols.get(7).toString().trim();
+                            }
+                            if(r_cu != "" || r_ov != "")
+                            {
+                                row_m = map();
+                                row_m.put("cu", r_cu);
+                                row_m.put("ov", r_ov);
+                                row_m.put("start_dt", r_start);
+                                row_m.put("yrs", r_yrs);
+                                row_m.put("rate", r_rate);
+                                row_m.put("gst_pct", r_gst);
+                                row_m.put("inv_ref", r_inv);
+                                row_m.put("notes", r_notes);
+                                existing_rows.add(row_m);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
+        // 3. Batch fetch picked Sold CUs & OVs
+        batch_ids = list();
+        if(cu_ids != null)
+        {
+            for each cid in cu_ids
+            {
+                if(cid != null && !batch_ids.contains(cid))
+                {
+                    batch_ids.add(cid);
+                }
+            }
+        }
+        if(ov_ids != null)
+        {
+            for each oid in ov_ids
+            {
+                if(oid != null && !batch_ids.contains(oid))
+                {
+                    batch_ids.add(oid);
+                }
+            }
+        }
+        
+        cu_sn_list = list();
+        ov_sn_list = list();
+        picked_sns = list();
+        dev_pm_by_sn = map();
+        dev_cov_by_sn = map();
+        
+        if(batch_ids.size() > 0)
+        {
+            for each d_rec in Devices[ID in batch_ids] sort by Serial_Number asc
+            {
+                sn_s = d_rec.Serial_Number.trim().toUpperCase();
+                if(!picked_sns.contains(sn_s))
+                {
+                    picked_sns.add(sn_s);
+                }
+                if(d_rec.Product_Model != null)
+                {
+                    dev_pm_by_sn.put(sn_s, d_rec.Product_Model);
+                }
+                if(d_rec.Coverage_Valid_Till != null)
+                {
+                    dev_cov_by_sn.put(sn_s, d_rec.Coverage_Valid_Till);
+                }
+                if(d_rec.Device_Type == "Control Unit" && !cu_sn_list.contains(sn_s))
+                {
+                    cu_sn_list.add(sn_s);
+                }
+                else if(d_rec.Device_Type == "Overlay" && !ov_sn_list.contains(sn_s))
+                {
+                    ov_sn_list.add(sn_s);
+                }
+            }
+        }
+        
+        // 4. Filter existing rows when syncing with pickers
+        kept_rows = list();
+        used_cus = list();
+        used_ovs = list();
+        for each ex in existing_rows
+        {
+            r_cu = ex.get("cu");
+            r_ov = ex.get("ov");
+            keep_cu = r_cu;
+            keep_ov = r_ov;
+            if(sync_with_pickers)
+            {
+                if(r_cu != "" && !picked_sns.contains(r_cu))
+                {
+                    keep_cu = "";
+                }
+                if(r_ov != "" && !picked_sns.contains(r_ov))
+                {
+                    keep_ov = "";
+                }
+            }
+            if(keep_cu != "" || keep_ov != "")
+            {
+                if(keep_cu != "")
+                {
+                    used_cus.add(keep_cu);
+                }
+                if(keep_ov != "")
+                {
+                    used_ovs.add(keep_ov);
+                }
+                new_ex = map();
+                new_ex.put("cu", keep_cu);
+                new_ex.put("ov", keep_ov);
+                new_ex.put("start_dt", ex.get("start_dt"));
+                new_ex.put("yrs", ex.get("yrs"));
+                new_ex.put("rate", ex.get("rate"));
+                new_ex.put("gst_pct", ex.get("gst_pct"));
+                new_ex.put("inv_ref", ex.get("inv_ref"));
+                new_ex.put("notes", ex.get("notes"));
+                kept_rows.add(new_ex);
+            }
+        }
+        
+        // 5. Pair remaining picked CUs and OVs (matching Product_Model & Coverage_Valid_Till first)
+        rem_cus = list();
+        for each c_s in cu_sn_list
+        {
+            if(!used_cus.contains(c_s))
+            {
+                rem_cus.add(c_s);
+            }
+        }
+        rem_ovs = list();
+        for each o_s in ov_sn_list
+        {
+            if(!used_ovs.contains(o_s))
+            {
+                rem_ovs.add(o_s);
+            }
+        }
+        
+        paired_ov_done = list();
+        for each c_s in rem_cus
+        {
+            c_pm = null;
+            if(dev_pm_by_sn.containKey(c_s))
+            {
+                c_pm = dev_pm_by_sn.get(c_s);
+            }
+            c_cov = null;
+            if(dev_cov_by_sn.containKey(c_s))
+            {
+                c_cov = dev_cov_by_sn.get(c_s);
+            }
+            
+            matched_ov = "";
+            for each o_s in rem_ovs
+            {
+                if(!paired_ov_done.contains(o_s))
+                {
+                    o_pm = null;
+                    if(dev_pm_by_sn.containKey(o_s))
+                    {
+                        o_pm = dev_pm_by_sn.get(o_s);
+                    }
+                    o_cov = null;
+                    if(dev_cov_by_sn.containKey(o_s))
+                    {
+                        o_cov = dev_cov_by_sn.get(o_s);
+                    }
+                    if(c_pm != null && o_pm != null && c_pm == o_pm && c_cov != null && o_cov != null && c_cov == o_cov)
+                    {
+                        matched_ov = o_s;
+                        paired_ov_done.add(o_s);
+                        break;
+                    }
+                }
+            }
+            if(matched_ov == "")
+            {
+                for each o_s in rem_ovs
+                {
+                    if(!paired_ov_done.contains(o_s))
+                    {
+                        o_pm = null;
+                        if(dev_pm_by_sn.containKey(o_s))
+                        {
+                            o_pm = dev_pm_by_sn.get(o_s);
+                        }
+                        if(c_pm != null && o_pm != null && c_pm == o_pm)
+                        {
+                            matched_ov = o_s;
+                            paired_ov_done.add(o_s);
+                            break;
+                        }
+                    }
+                }
+            }
+            
+            eff_cov = c_cov;
+            if(matched_ov != "" && dev_cov_by_sn.containKey(matched_ov))
+            {
+                o_c = dev_cov_by_sn.get(matched_ov);
+                if(eff_cov == null || o_c > eff_cov)
+                {
+                    eff_cov = o_c;
+                }
+            }
+            row_start_dt = def_today;
+            if(eff_cov != null && eff_cov >= def_today)
+            {
+                row_start_dt = eff_cov.addDay(1);
+            }
+            r_def = 0.0;
+            if(c_pm != null && pm_camc_map.containKey(c_pm))
+            {
+                r_def = pm_camc_map.get(c_pm);
+            }
+            
+            nr = map();
+            nr.put("cu", c_s);
+            nr.put("ov", matched_ov);
+            nr.put("start_dt", row_start_dt.toString("dd-MMM-yyyy"));
+            nr.put("yrs", "1");
+            nr.put("rate", "" + r_def.round(2));
+            nr.put("gst_pct", "18");
+            nr.put("inv_ref", "");
+            nr.put("notes", "");
+            kept_rows.add(nr);
+        }
+        
+        for each o_s in rem_ovs
+        {
+            if(!paired_ov_done.contains(o_s))
+            {
+                o_pm = null;
+                if(dev_pm_by_sn.containKey(o_s))
+                {
+                    o_pm = dev_pm_by_sn.get(o_s);
+                }
+                o_cov = null;
+                if(dev_cov_by_sn.containKey(o_s))
+                {
+                    o_cov = dev_cov_by_sn.get(o_s);
+                }
+                row_start_dt = def_today;
+                if(o_cov != null && o_cov >= def_today)
+                {
+                    row_start_dt = o_cov.addDay(1);
+                }
+                r_def = 0.0;
+                if(o_pm != null && pm_camc_map.containKey(o_pm))
+                {
+                    r_def = pm_camc_map.get(o_pm);
+                }
+                nr = map();
+                nr.put("cu", "");
+                nr.put("ov", o_s);
+                nr.put("start_dt", row_start_dt.toString("dd-MMM-yyyy"));
+                nr.put("yrs", "1");
+                nr.put("rate", "" + r_def.round(2));
+                nr.put("gst_pct", "18");
+                nr.put("inv_ref", "");
+                nr.put("notes", "");
+                kept_rows.add(nr);
+            }
+        }
+        
+        if(kept_rows.size() == 0)
+        {
+            return result;
+        }
+        
+        raw_grid = header_line;
+        for each kr in kept_rows
+        {
+            raw_grid = raw_grid + "\n" + kr.get("cu") + " | " + kr.get("ov") + " | " + kr.get("start_dt") + " | " + kr.get("yrs") + " | " + kr.get("rate") + " | " + kr.get("gst_pct") + " | " + kr.get("inv_ref") + " | " + kr.get("notes");
+        }
+        
+        result = thisapp.validate_extend_camc_rows(raw_grid, customer_id);
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("generate_extend_camc_rows", "scripts/functions/generate_extend_camc_rows.deluge", "Extend_CAMC -> Generate Rows", "" + e.lineNo, "" + e.type, "" + e.message, "customer_id=" + customer_id);
+        result.put("_error", err_log);
+        result.put("error_alert", err_log);
+        result.put("show_validation", "true");
+    }
+    return result;
+}

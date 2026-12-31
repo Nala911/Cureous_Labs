@@ -198,16 +198,25 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
             }
         }
         
-        // 3. Batched hardware & active-deployment lookup (at most 2 queries)
+        // 3. Batched hardware & active-deployment lookup (at most 3 queries)
         dev_id_map = map();
         dev_sn_map = map();
         dev_type_map = map();
         dev_stage_map = map();
         dev_state_map = map();
         dev_cust_map = map();
+        dev_pm_map = map();
+        pm_name_map = map();
         dev_ids = list();
         if(all_serials.size() > 0)
         {
+            for each pm_rec in Product_Models[ID != null]
+            {
+                if(pm_rec.Product_Model_Name != null)
+                {
+                    pm_name_map.put(pm_rec.ID, pm_rec.Product_Model_Name.trim());
+                }
+            }
             for each d_rec in Devices[Serial_Number in all_serials]
             {
                 sn_key = d_rec.Serial_Number.trim().toUpperCase();
@@ -217,6 +226,7 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                 dev_stage_map.put(sn_key, d_rec.Device_Stage);
                 dev_state_map.put(sn_key, d_rec.Device_State);
                 dev_cust_map.put(sn_key, d_rec.Current_Customer);
+                dev_pm_map.put(sn_key, d_rec.Product_Model);
                 dev_ids.add(d_rec.ID);
             }
         }
@@ -436,6 +446,32 @@ map validate_bulk_deployment_rows(string deployment_rows_text, int customer_id, 
                             row_errors.add("Row " + r_no + ": OV '" + ov_rec_sn + "' is 'Idle with Customer' at a different customer site.");
                             r_ok = false;
                         }
+                    }
+                }
+            }
+            
+            // B.5 Cross-Model CU + OV Compatibility Verification
+            if(cu_sn != "" && ov_sn != "" && dev_id_map.containKey(cu_sn) && dev_id_map.containKey(ov_sn))
+            {
+                cu_pm_id = dev_pm_map.get(cu_sn);
+                ov_pm_id = dev_pm_map.get(ov_sn);
+                if(cu_pm_id != null && ov_pm_id != null && cu_pm_id != ov_pm_id)
+                {
+                    cu_pm_nm = "Model #" + cu_pm_id;
+                    if(pm_name_map.containKey(cu_pm_id))
+                    {
+                        cu_pm_nm = pm_name_map.get(cu_pm_id).toString();
+                    }
+                    ov_pm_nm = "Model #" + ov_pm_id;
+                    if(pm_name_map.containKey(ov_pm_id))
+                    {
+                        ov_pm_nm = pm_name_map.get(ov_pm_id).toString();
+                    }
+                    is_et_compat = (cu_pm_nm.toUpperCase().startsWith("ETURNAL ONE") && ov_pm_nm.toUpperCase().startsWith("ETURNAL ONE"));
+                    if(!is_et_compat)
+                    {
+                        row_errors.add("Row " + r_no + ": Model Mismatch — CU '" + dev_sn_map.get(cu_sn) + "' (" + cu_pm_nm + ") cannot be paired with OV '" + dev_sn_map.get(ov_sn) + "' (" + ov_pm_nm + ").");
+                        r_ok = false;
                     }
                 }
             }

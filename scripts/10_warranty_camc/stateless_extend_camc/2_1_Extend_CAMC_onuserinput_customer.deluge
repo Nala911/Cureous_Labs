@@ -1,0 +1,136 @@
+// ==============================================================================
+// Module Name  : Extend CAMC (Form Link Name: Extend_CAMC)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Customer -> On User Input
+// File Path    : scripts/10_warranty_camc/stateless_extend_camc/2_1_Extend_CAMC_onuserinput_customer.deluge
+// Fields Used  : [Customer, Select_Control_Units, Select_Overlays, CAMC_Rows, Validation]
+// Cross-Forms  : [Devices]
+// Purpose      : Rebuilds Sold CU/OV pickers scoped to selected Customer, clears
+//                devices belonging to other customers, and refreshes CAMC_Rows.
+// Optimization : Single sorted Devices[Device_State == "Sold"] query.
+// ==============================================================================
+
+sel_cust = input.Customer;
+kept_cus = list();
+if(input.Select_Control_Units != null)
+{
+    for each cid in input.Select_Control_Units
+    {
+        if(cid != null)
+        {
+            kept_cus.add(cid);
+        }
+    }
+}
+kept_ovs = list();
+if(input.Select_Overlays != null)
+{
+    for each oid in input.Select_Overlays
+    {
+        if(oid != null)
+        {
+            kept_ovs.add(oid);
+        }
+    }
+}
+
+cu_choices = list();
+ov_choices = list();
+new_kept_cus = list();
+new_kept_ovs = list();
+mismatch_sns = "";
+
+for each s_dev in Devices[Device_State == "Sold"] sort by Serial_Number asc
+{
+    is_match = (sel_cust == null || s_dev.Current_Customer == sel_cust);
+    
+    if(kept_cus.contains(s_dev.ID))
+    {
+        if(is_match)
+        {
+            new_kept_cus.add(s_dev.ID);
+        }
+        else
+        {
+            if(mismatch_sns != "")
+            {
+                mismatch_sns = mismatch_sns + ", ";
+            }
+            mismatch_sns = mismatch_sns + s_dev.Serial_Number;
+        }
+    }
+    if(kept_ovs.contains(s_dev.ID))
+    {
+        if(is_match)
+        {
+            new_kept_ovs.add(s_dev.ID);
+        }
+        else
+        {
+            if(mismatch_sns != "")
+            {
+                mismatch_sns = mismatch_sns + ", ";
+            }
+            mismatch_sns = mismatch_sns + s_dev.Serial_Number;
+        }
+    }
+    
+    if(is_match)
+    {
+        if(s_dev.Device_Type == "Control Unit")
+        {
+            cu_choices.add(s_dev.ID);
+        }
+        else if(s_dev.Device_Type == "Overlay")
+        {
+            ov_choices.add(s_dev.ID);
+        }
+    }
+}
+
+clear Select_Control_Units;
+if(cu_choices.size() > 0)
+{
+    Select_Control_Units:ui.add(cu_choices);
+}
+input.Select_Control_Units = new_kept_cus;
+
+clear Select_Overlays;
+if(ov_choices.size() > 0)
+{
+    Select_Overlays:ui.add(ov_choices);
+}
+input.Select_Overlays = new_kept_ovs;
+
+if(mismatch_sns != "")
+{
+    alert "Customer Ownership Mismatch: Cleared " + mismatch_sns + " because those Sold devices belong to another customer.";
+}
+
+if(mismatch_sns != "")
+{
+    gen_res = thisapp.generate_extend_camc_rows(new_kept_cus, new_kept_ovs, input.CAMC_Rows, sel_cust, true);
+}
+else
+{
+    gen_res = thisapp.validate_extend_camc_rows(input.CAMC_Rows, sel_cust);
+}
+
+if(gen_res.containKey("_error") && gen_res.get("_error") != "")
+{
+    alert gen_res.get("_error").toString();
+}
+else
+{
+    input.CAMC_Rows = gen_res.get("rows_text");
+    input.Validation = gen_res.get("preview_text");
+    if(gen_res.get("show_validation") == "true")
+    {
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        hide Validation;
+    }
+}

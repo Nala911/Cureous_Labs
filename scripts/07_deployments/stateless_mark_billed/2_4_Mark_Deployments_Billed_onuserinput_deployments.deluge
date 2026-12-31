@@ -3,12 +3,12 @@
 // Script Type  : Stateless Form Workflow (On User Input)
 // Trigger Hook : Field Actions -> Deployments -> On User Input
 // File Path    : scripts/07_deployments/stateless_mark_billed/2_4_Mark_Deployments_Billed_onuserinput_deployments.deluge
-// Fields Used  : [Customer, Billing_Mode_Filter, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date]
+// Fields Used  : [Customer, Billing_Mode_Filter, Show_Due_Only, Select_All, Deployments, Device_Usages, Validation, Invoice_Preview, Billing_Action, Invoice_Date, Manual_Invoice_Ref]
 // Cross-Forms  : [Deployments, Devices, Rental_Items, Customers, Billing_Logs]
 // Purpose      : Populates/merges aligned Device_Usages rows whenever selected
-//                Deployments change, enables Billing_Action for Fixed Monthly
-//                (locking to Mark as Billed for Pay Per Use), and shows Validation
-//                only when errors exist.
+//                Deployments change, keeps Select_All in sync when unchecking,
+//                enables Billing_Action for Fixed Monthly (locking to Mark as Billed
+//                for Pay Per Use), and shows Validation only when errors exist.
 // Optimization : Delegates all batch reads & grouping to generate_mark_billed_usages.
 // ==============================================================================
 
@@ -28,6 +28,23 @@ eff_mode = "";
 if(input.Billing_Mode_Filter == "Pay Per Use" || input.Billing_Mode_Filter == "Fixed Monthly")
 {
     eff_mode = input.Billing_Mode_Filter;
+}
+
+if(input.Select_All == true)
+{
+    if(sel_ids.size() == 0 || input.Customer == null || eff_mode == "")
+    {
+        input.Select_All = false;
+    }
+    else
+    {
+        is_due_chk = (input.Show_Due_Only == true);
+        elig_chk = thisapp.get_pending_deployment_ids(input.Customer, eff_mode, is_due_chk);
+        if(sel_ids.size() < elig_chk.size())
+        {
+            input.Select_All = false;
+        }
+    }
 }
 
 gen_res = thisapp.generate_mark_billed_usages(sel_ids, input.Device_Usages, input.Customer, eff_mode, input.Invoice_Date, input.Billing_Action);
@@ -54,9 +71,13 @@ else
     disable Device_Usages;
 }
 
-if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0)
+if(sel_ids.size() > 0)
 {
     enable Billing_Action;
+    if(eff_mode == "Pay Per Use" && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))
+    {
+        input.Billing_Action = "Mark as Billed";
+    }
 }
 else
 {
@@ -65,6 +86,31 @@ else
         input.Billing_Action = "Mark as Billed";
     }
     disable Billing_Action;
+}
+
+if(input.Billing_Action == "Waive / Clear Pending")
+{
+    hide Invoice_Date;
+}
+else
+{
+    show Invoice_Date;
+    enable Invoice_Date;
+    if(input.Invoice_Date == null)
+    {
+        input.Invoice_Date = zoho.currentdate;
+    }
+}
+
+if(sel_ids.size() > 0 && input.Billing_Action == "Mark as Billed")
+{
+    show Manual_Invoice_Ref;
+    enable Manual_Invoice_Ref;
+}
+else
+{
+    input.Manual_Invoice_Ref = "";
+    hide Manual_Invoice_Ref;
 }
 
 if(eff_mode == "Fixed Monthly" && sel_ids.size() > 0 && (input.Billing_Action == "Dry Run" || input.Billing_Action == "Create Draft Invoice"))

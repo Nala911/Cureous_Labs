@@ -5,7 +5,7 @@ void sync_customers_from_books(Customers selected_customers)
     // Script Type  : Report Custom Action Function (Namespace: customers_actions)
     // Trigger Hook : Report Actions -> For Multiple Records -> Sync from Zoho Books
     // File Path    : scripts/02_customers/report_all_customers/5_3_All_Customers_customaction_sync_books.deluge
-    // Fields Used  : [ID, Customer_ID, Customer_Name, Customer_Type, Billing_Address]
+    // Fields Used  : [ID, Customer_ID, Customer_Name, Customer_Type, Billing_Address, Place_of_Supply]
     // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
     // Purpose      : Refreshes Customer_Name, Customer_Type, and formatted
     //                Billing_Address from Zoho Books by Customer_ID for selected
@@ -36,6 +36,10 @@ void sync_customers_from_books(Customers selected_customers)
                         if(resp != null && resp.get("code") == 0 && resp.get("contact") != null)
                         {
                             full_contact = resp.get("contact");
+                            if(full_contact.get("status") != null && full_contact.get("status").toString() != "active")
+                            {
+                                info "Sync Customers: Zoho Books contact '" + c_rec.Customer_Name + "' (ID " + b_id_str + ") has status '" + full_contact.get("status") + "' in Books.";
+                            }
                             new_name = "";
                             if(full_contact.get("contact_name") != null)
                             {
@@ -47,6 +51,28 @@ void sync_customers_from_books(Customers selected_customers)
                                 new_type = "Business";
                             }
                             new_addr = thisapp.format_books_billing_address(full_contact, full_contact.get("billing_address"));
+                            new_pos = "";
+                            if(full_contact.get("place_of_supply") != null && full_contact.get("place_of_supply").toString().trim() != "")
+                            {
+                                new_pos = full_contact.get("place_of_supply").toString().trim().toUpperCase();
+                            }
+                            else
+                            {
+                                b_addr = full_contact.get("billing_address");
+                                if(b_addr != null && b_addr.get("state_code") != null && b_addr.get("state_code").toString().trim() != "")
+                                {
+                                    new_pos = b_addr.get("state_code").toString().trim().toUpperCase();
+                                }
+                                else if(b_addr != null && b_addr.get("state") != null && b_addr.get("state").toString().trim() != "")
+                                {
+                                    st_up = b_addr.get("state").toString().trim().toUpperCase();
+                                    new_pos = if(st_up == "KARNATAKA", "KA", st_up);
+                                }
+                                else if(full_contact.get("gst_no") != null && full_contact.get("gst_no").toString().trim().startsWith("29"))
+                                {
+                                    new_pos = "KA";
+                                }
+                            }
                             
                             if(new_name != "" && c_rec.Customer_Name != new_name)
                             {
@@ -59,6 +85,10 @@ void sync_customers_from_books(Customers selected_customers)
                             if(new_addr != "" && c_rec.Billing_Address != new_addr)
                             {
                                 c_rec.Billing_Address = new_addr;
+                            }
+                            if(new_pos != "" && c_rec.Place_of_Supply != new_pos)
+                            {
+                                c_rec.Place_of_Supply = new_pos;
                             }
                             updated_count = updated_count + 1;
                         }

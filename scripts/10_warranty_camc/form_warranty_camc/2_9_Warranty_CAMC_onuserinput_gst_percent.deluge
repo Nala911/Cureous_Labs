@@ -1,0 +1,35 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created or Edited -> Field Actions -> GST_Percent -> On User Input
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/2_9_Warranty_CAMC_onuserinput_gst_percent.deluge
+// Fields Used  : [Coverage_Type, Duration_Years, CAMC_Annual_Rate, GST_Percent,
+//                 GST_Amount, Total_Amount]
+// Cross-Forms  : None
+// Purpose      : Recalculates GST_Amount and Total_Amount for Extended CAMC
+//                whenever GST_Percent is edited.
+// Optimization : Pure in-memory arithmetic. Zero DB queries.
+// ==============================================================================
+
+if(input.Coverage_Type == "Extended CAMC")
+{
+    r_v = 0.0;
+    if(input.CAMC_Annual_Rate != null)
+    {
+        r_v = input.CAMC_Annual_Rate;
+    }
+    yrs_v = 1.0;
+    if(input.Duration_Years != null && input.Duration_Years > 0)
+    {
+        yrs_v = input.Duration_Years;
+    }
+    g_v = 0.0;
+    if(input.GST_Percent != null)
+    {
+        g_v = input.GST_Percent;
+    }
+    sub_v = (r_v * yrs_v).round(2);
+    gst_v = (sub_v * g_v / 100.0).round(2);
+    input.GST_Amount = gst_v;
+    input.Total_Amount = (sub_v + gst_v).round(2);
+}

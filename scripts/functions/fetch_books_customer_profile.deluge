@@ -5,11 +5,11 @@ map fetch_books_customer_profile(string target_name)
     // Script Type  : Standalone Deluge Function (Namespace: Default)
     // Trigger Hook : Called by Customers -> Customer_Name -> On User Input
     // File Path    : scripts/functions/fetch_books_customer_profile.deluge
-    // Fields Used  : [Customer_ID, Customer_Type, Billing_Address]
+    // Fields Used  : [Customer_ID, Customer_Type, Billing_Address, Place_of_Supply]
     // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
     // Purpose      : Looks up an exact Books contact by name using cached org_id,
     //                retrieves full profile via getRecordsByID, and formats Billing
-    //                Address + GSTIN + Contact metadata inside try-catch protection.
+    //                Address + GSTIN + Place_of_Supply inside try-catch protection.
     // Optimization : Uses cached BOOKS_ORG_ID (App_Settings) + targeted search_text.
     // ==============================================================================
     result = map();
@@ -17,6 +17,7 @@ map fetch_books_customer_profile(string target_name)
     result.put("customer_id", "");
     result.put("customer_type", "Individual");
     result.put("billing_address", "");
+    result.put("place_of_supply", "");
     result.put("_error", "");
     try
     {
@@ -85,12 +86,36 @@ map fetch_books_customer_profile(string target_name)
             full_contact = full_resp.get("contact");
         }
         
-        formatted_addr = thisapp.format_books_billing_address(full_contact, matched_contact.get("billing_address"));
+        formatted_addr = thisapp.format_books_billing_address(full_contact, full_contact.get("billing_address"));
+        
+        pos_val = "";
+        if(full_contact.get("place_of_supply") != null && full_contact.get("place_of_supply").toString().trim() != "")
+        {
+            pos_val = full_contact.get("place_of_supply").toString().trim().toUpperCase();
+        }
+        else
+        {
+            b_addr = full_contact.get("billing_address");
+            if(b_addr != null && b_addr.get("state_code") != null && b_addr.get("state_code").toString().trim() != "")
+            {
+                pos_val = b_addr.get("state_code").toString().trim().toUpperCase();
+            }
+            else if(b_addr != null && b_addr.get("state") != null && b_addr.get("state").toString().trim() != "")
+            {
+                st_up = b_addr.get("state").toString().trim().toUpperCase();
+                pos_val = if(st_up == "KARNATAKA", "KA", st_up);
+            }
+            else if(full_contact.get("gst_no") != null && full_contact.get("gst_no").toString().trim().startsWith("29"))
+            {
+                pos_val = "KA";
+            }
+        }
         
         result.put("found", "true");
         result.put("customer_id", c_id_str);
         result.put("customer_type", c_type);
         result.put("billing_address", formatted_addr);
+        result.put("place_of_supply", pos_val);
     }
     catch (e)
     {

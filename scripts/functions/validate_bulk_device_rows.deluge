@@ -54,16 +54,52 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
             valid_models_csv = valid_models_csv + pm.Product_Model_Name;
         }
         
+        // Pre-scan typed Lot codes so valid submits only query matching Lots (never full-table scan)
+        typed_lots = list();
+        if(device_rows_text != null && device_rows_text.trim() != "")
+        {
+            pre_norm = device_rows_text.trim().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+            for each pre_line in pre_norm.toList("\n")
+            {
+                pl_trim = pre_line.trim();
+                if(pl_trim != "")
+                {
+                    pl_up = pl_trim.toUpperCase();
+                    if(!(pl_up.startsWith("SERIAL_NUMBER") && pl_up.contains("|")))
+                    {
+                        pl_cols = (pl_trim + "|_END_").toList("|");
+                        if(pl_cols.size() >= 4)
+                        {
+                            pl_lot = pl_cols.get(2).toString().trim();
+                            if(pl_lot != "")
+                            {
+                                if(!typed_lots.contains(pl_lot))
+                                {
+                                    typed_lots.add(pl_lot);
+                                }
+                                pl_lot_up = pl_lot.toUpperCase();
+                                if(!typed_lots.contains(pl_lot_up))
+                                {
+                                    typed_lots.add(pl_lot_up);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
         lot_map = map();
         valid_lots_csv = "";
-        for each l_rec in Lots[ID != null] sort by Added_Time desc
+        if(typed_lots.size() > 0)
         {
-            lot_map.put(l_rec.Lot_ID.trim().toUpperCase(), l_rec.ID);
-            if(valid_lots_csv != "")
+            for each l_rec in Lots[Lot_ID in typed_lots]
             {
-                valid_lots_csv = valid_lots_csv + ", ";
+                if(l_rec.Lot_ID != null)
+                {
+                    lot_map.put(l_rec.Lot_ID.trim().toUpperCase(), l_rec.ID);
+                }
             }
-            valid_lots_csv = valid_lots_csv + l_rec.Lot_ID;
         }
         
         office_map = map();
@@ -225,10 +261,24 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                                 }
                             }
                             
-                            // C. Lot lookup validation
+                            // C. Lot lookup validation (loads recent valid Lots list lazily only on Lot error)
                             lot_id_num = 0;
                             if(lot_cell == "")
                             {
+                                if(valid_lots_csv == "")
+                                {
+                                    for each l_sug in Lots[ID != null] sort by Added_Time desc range from 1 to 25
+                                    {
+                                        if(l_sug.Lot_ID != null && l_sug.Lot_ID.trim() != "")
+                                        {
+                                            if(valid_lots_csv != "")
+                                            {
+                                                valid_lots_csv = valid_lots_csv + ", ";
+                                            }
+                                            valid_lots_csv = valid_lots_csv + l_sug.Lot_ID;
+                                        }
+                                    }
+                                }
                                 row_errors.add("Row " + row_num + " (" + sn_label + "): Lot is required. Valid: " + valid_lots_csv + ".");
                                 row_ok = false;
                             }
@@ -237,6 +287,20 @@ map validate_bulk_device_rows(string device_rows_text, string paste_note)
                                 l_key = lot_cell.toUpperCase();
                                 if(lot_map.get(l_key) == null)
                                 {
+                                    if(valid_lots_csv == "")
+                                    {
+                                        for each l_sug in Lots[ID != null] sort by Added_Time desc range from 1 to 25
+                                        {
+                                            if(l_sug.Lot_ID != null && l_sug.Lot_ID.trim() != "")
+                                            {
+                                                if(valid_lots_csv != "")
+                                                {
+                                                    valid_lots_csv = valid_lots_csv + ", ";
+                                                }
+                                                valid_lots_csv = valid_lots_csv + l_sug.Lot_ID;
+                                            }
+                                        }
+                                    }
                                     row_errors.add("Row " + row_num + " (" + sn_label + "): Lot '" + lot_cell + "' does not exist. Valid: " + valid_lots_csv + ".");
                                     row_ok = false;
                                 }

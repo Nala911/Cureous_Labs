@@ -3,7 +3,7 @@
 // Script Type  : Form Workflow (On Load)
 // Trigger Hook : Created or Edited -> Form Actions -> On Load
 // File Path    : scripts/02_customers/1_Customers_onload.deluge
-// Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address]
+// Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address, Place_of_Supply]
 // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
 // Purpose      : Intelligent Form UX: Hides Customer_ID and locks derived fields
 //                (Customer_Type, Billing_Address). In Add mode, populates active
@@ -19,11 +19,13 @@ disable Customer_ID;
 // 2. Context Fields: Disabled so user sees auto-populated Books profile data without editing
 disable Customer_Type;
 disable Billing_Address;
+disable Place_of_Supply;
 
 if(input.ID == null)
 {
     show Customer_Type;
     show Billing_Address;
+    show Place_of_Supply;
     enable Customer_Name;
     show Customer_Name;
     

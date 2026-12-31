@@ -4,10 +4,10 @@
 // Trigger Hook : Field Actions -> Collected -> On User Input
 // File Path    : scripts/07_deployments/stateless_close_deployments/2_1_Close_Deployments_onuserinput_collected.deluge
 // Fields Used  : [Collected, Return_Office]
-// Cross-Forms  : [Offices]
-// Purpose      : Dynamically shows, enables, and auto-fills Return_Office to
-//                "Bangalore Office" when Collected? is checked, or hides and
-//                clears Return_Office when unchecked.
+// Cross-Forms  : [Offices, App_Settings]
+// Purpose      : Dynamically shows, enables, and auto-fills Return_Office from
+//                App_Settings (DEFAULT_OFFICE) when Collected? is checked, or
+//                hides and clears Return_Office when unchecked.
 // Optimization : Single indexed lookup on Offices only when Collected? is checked.
 // ==============================================================================
 
@@ -17,10 +17,10 @@ if(input.Collected == true)
     enable Return_Office;
     if(input.Return_Office == null)
     {
-        blr_office = Offices[Office_Name == "Bangalore Office"];
-        if(blr_office != null)
+        def_off_res = thisapp.get_default_office();
+        if(def_off_res.get("id") != null)
         {
-            input.Return_Office = blr_office.ID;
+            input.Return_Office = def_off_res.get("id");
         }
     }
 }

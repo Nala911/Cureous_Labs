@@ -1,0 +1,202 @@
+string recompute_device_warranty(list device_ids)
+{
+    // ==============================================================================
+    // Module Name  : Warranty & CAMC (Shared Device Coverage Sync Function)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Warranty_CAMC (On Success / On Delete Success),
+    //                handle_sell_devices, and handle_extend_camc
+    // File Path    : scripts/functions/recompute_device_warranty.deluge
+    // Fields Used  : [Device_State, Current_Customer, Current_Office, Sale_Date,
+    //                 Warranty_End_Date, Coverage_Valid_Till, Control_Unit,
+    //                 Overlay, Coverage_Type, Start_Date, End_Date, Customer]
+    // Cross-Forms  : [Devices, Warranty_CAMC, Deployments, App_Settings, Offices]
+    // Purpose      : Batch-recomputes authoritative warranty/CAMC snapshot fields on
+    //                Devices from all Warranty_CAMC ledger rows (handles additions,
+    //                date edits, extensions, and mistake deletions cleanly).
+    // Optimization : At most 3 batched queries regardless of batch size (zero loops).
+    // ==============================================================================
+    err_msg = "";
+    try
+    {
+        if(device_ids == null || device_ids.isEmpty())
+        {
+            return "";
+        }
+        
+        clean_ids = list();
+        for each raw_id in device_ids
+        {
+            if(raw_id != null)
+            {
+                id_val = raw_id.toString().trim();
+                if(id_val != "" && id_val.isNumber())
+                {
+                    num_id = id_val.toLong();
+                    if(num_id > 0 && !clean_ids.contains(num_id))
+                    {
+                        clean_ids.add(num_id);
+                    }
+                }
+            }
+        }
+        
+        if(clean_ids.size() == 0)
+        {
+            return "";
+        }
+        
+        // 1. Fetch all Warranty_CAMC rows covering these devices in ascending End_Date order
+        has_cov_map = map();
+        sale_dt_map = map();
+        warr_end_map = map();
+        cov_end_map = map();
+        cust_map = map();
+        
+        for each wc in Warranty_CAMC[Control_Unit in clean_ids || Overlay in clean_ids] sort by End_Date asc
+        {
+            target_pair = list();
+            if(wc.Control_Unit != null && clean_ids.contains(wc.Control_Unit))
+            {
+                target_pair.add(wc.Control_Unit);
+            }
+            if(wc.Overlay != null && clean_ids.contains(wc.Overlay) && !target_pair.contains(wc.Overlay))
+            {
+                target_pair.add(wc.Overlay);
+            }
+            
+            eff_sale_dt = wc.Sale_Date;
+            if(eff_sale_dt == null && wc.Coverage_Type == "Standard Warranty")
+            {
+                eff_sale_dt = wc.Start_Date;
+            }
+            
+            for each d_id in target_pair
+            {
+                has_cov_map.put(d_id, true);
+                
+                if(eff_sale_dt != null)
+                {
+                    if(!sale_dt_map.containKey(d_id))
+                    {
+                        sale_dt_map.put(d_id, eff_sale_dt);
+                    }
+                    else if(eff_sale_dt < sale_dt_map.get(d_id))
+                    {
+                        sale_dt_map.put(d_id, eff_sale_dt);
+                    }
+                }
+                else if(!sale_dt_map.containKey(d_id) && wc.Start_Date != null)
+                {
+                    sale_dt_map.put(d_id, wc.Start_Date);
+                }
+                
+                if(wc.Coverage_Type == "Standard Warranty" && wc.End_Date != null)
+                {
+                    if(!warr_end_map.containKey(d_id) || wc.End_Date > warr_end_map.get(d_id))
+                    {
+                        warr_end_map.put(d_id, wc.End_Date);
+                    }
+                }
+                
+                if(wc.End_Date != null)
+                {
+                    if(!cov_end_map.containKey(d_id) || wc.End_Date > cov_end_map.get(d_id))
+                    {
+                        cov_end_map.put(d_id, wc.End_Date);
+                    }
+                }
+                
+                if(wc.Customer != null)
+                {
+                    cust_map.put(d_id, wc.Customer);
+                }
+            }
+        }
+        
+        // 2. Check if any orphaned "Sold" device (0 coverage rows remaining) needs revert to stock
+        target_devs = Devices[ID in clean_ids];
+        needs_revert = false;
+        for each chk_d in target_devs
+        {
+            if(!has_cov_map.containKey(chk_d.ID) && chk_d.Device_State == "Sold")
+            {
+                needs_revert = true;
+            }
+        }
+        
+        def_off_id = null;
+        open_dep_devs = map();
+        if(needs_revert)
+        {
+            def_off_res = thisapp.get_default_office();
+            if(def_off_res.get("id") != null)
+            {
+                def_off_id = def_off_res.get("id");
+            }
+            for each op_dep in Deployments[Deployment_State != "Closed" && (Control_Unit in clean_ids || Overlay in clean_ids)]
+            {
+                if(op_dep.Control_Unit != null)
+                {
+                    open_dep_devs.put(op_dep.Control_Unit, true);
+                }
+                if(op_dep.Overlay != null)
+                {
+                    open_dep_devs.put(op_dep.Overlay, true);
+                }
+            }
+        }
+        
+        // 3. Apply authoritative snapshot updates to Devices
+        for each dev in target_devs
+        {
+            d_key = dev.ID;
+            if(has_cov_map.containKey(d_key))
+            {
+                dev.Device_State = "Sold";
+                dev.Current_Office = null;
+                if(cust_map.containKey(d_key))
+                {
+                    dev.Current_Customer = cust_map.get(d_key);
+                }
+                if(sale_dt_map.containKey(d_key))
+                {
+                    dev.Sale_Date = sale_dt_map.get(d_key);
+                }
+                if(warr_end_map.containKey(d_key))
+                {
+                    dev.Warranty_End_Date = warr_end_map.get(d_key);
+                }
+                else
+                {
+                    dev.Warranty_End_Date = null;
+                }
+                if(cov_end_map.containKey(d_key))
+                {
+                    dev.Coverage_Valid_Till = cov_end_map.get(d_key);
+                }
+                else
+                {
+                    dev.Coverage_Valid_Till = null;
+                }
+            }
+            else
+            {
+                dev.Sale_Date = null;
+                dev.Warranty_End_Date = null;
+                dev.Coverage_Valid_Till = null;
+                if(dev.Device_State == "Sold" && !open_dep_devs.containKey(d_key))
+                {
+                    dev.Device_State = "Available in Stock";
+                    dev.Current_Customer = null;
+                    dev.Current_Office = def_off_id;
+                }
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "device_ids=" + device_ids;
+        err_msg = thisapp.format_error_log("recompute_device_warranty", "scripts/functions/recompute_device_warranty.deluge", "Warranty_CAMC -> Device Coverage Sync", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return err_msg;
+}

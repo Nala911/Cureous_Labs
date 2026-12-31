@@ -1,0 +1,27 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On User Input)
+// Trigger Hook : Created -> Field Actions -> Bulk_Mode -> On User Input
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/2_10_Warranty_CAMC_onuserinput_bulk_mode.deluge
+// Fields Used  : [Bulk_Mode, Coverage_Type, Customer]
+// Cross-Forms  : [Sell_Devices, Extend_CAMC]
+// Purpose      : One-way Decision Box launcher switching cleanly in same window
+//                to Sell_Devices (for Standard Warranty sales) or Extend_CAMC
+//                (for Extended CAMC renewals) based on current Coverage_Type.
+// Optimization : Zero database queries.
+// ==============================================================================
+
+if(input.ID == null && input.Bulk_Mode == true)
+{
+    target_form = "Sell_Devices";
+    if(input.Coverage_Type == "Extended CAMC")
+    {
+        target_form = "Extend_CAMC";
+    }
+    url_str = "#Form:" + target_form + "?Return_Report=All_Warranty_CAMC";
+    if(input.Customer != null)
+    {
+        url_str = url_str + "&Customer=" + input.Customer;
+    }
+    openUrl(url_str, "same window");
+}

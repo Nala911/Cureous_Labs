@@ -1,0 +1,154 @@
+// ==============================================================================
+// Module Name  : Sell Devices (Form Link Name: Sell_Devices)
+// Script Type  : Stateless Form Workflow (On Load)
+// Trigger Hook : Form Actions -> On Load
+// File Path    : scripts/10_warranty_camc/stateless_sell_devices/1_Sell_Devices_onload.deluge
+// Fields Used  : [Customer, Select_Control_Units, Select_Overlays, Sale_Rows,
+//                 Validation, Return_Report]
+// Cross-Forms  : [Devices, Deployments, Product_Models]
+// Purpose      : Initializes Sell_Devices, hides Return_Report and Validation,
+//                validates URL pre-filled CU/OV selections (excluding active or
+//                sold hardware), scopes sorted pickers to Ready Stock + Customer
+//                Idle devices, and generates aligned Sale_Rows.
+// Optimization : At most 3 batched queries on load.
+// ==============================================================================
+
+hide Return_Report;
+hide Validation;
+
+pre_ids = list();
+if(input.Select_Control_Units != null)
+{
+    for each cid in input.Select_Control_Units
+    {
+        if(cid != null && !pre_ids.contains(cid))
+        {
+            pre_ids.add(cid);
+        }
+    }
+}
+if(input.Select_Overlays != null)
+{
+    for each oid in input.Select_Overlays
+    {
+        if(oid != null && !pre_ids.contains(oid))
+        {
+            pre_ids.add(oid);
+        }
+    }
+}
+
+kept_cus = list();
+kept_ovs = list();
+if(pre_ids.size() > 0)
+{
+    open_dev_map = map();
+    for each op_dep in Deployments[Deployment_State != "Closed" && (Control_Unit in pre_ids || Overlay in pre_ids)]
+    {
+        if(op_dep.Control_Unit != null)
+        {
+            open_dev_map.put(op_dep.Control_Unit, true);
+        }
+        if(op_dep.Overlay != null)
+        {
+            open_dev_map.put(op_dep.Overlay, true);
+        }
+    }
+    
+    idle_custs = list();
+    for each p_dev in Devices[ID in pre_ids]
+    {
+        is_ready = (p_dev.Device_Stage == "6 - Ready Condition" && (p_dev.Device_State == "Available in Stock" || p_dev.Device_State == "Idle with Customer") && !open_dev_map.containKey(p_dev.ID));
+        if(is_ready)
+        {
+            if(p_dev.Device_Type == "Control Unit")
+            {
+                kept_cus.add(p_dev.ID);
+            }
+            else if(p_dev.Device_Type == "Overlay")
+            {
+                kept_ovs.add(p_dev.ID);
+            }
+            if(p_dev.Device_State == "Idle with Customer" && p_dev.Current_Customer != null)
+            {
+                ic = p_dev.Current_Customer;
+                if(!idle_custs.contains(ic))
+                {
+                    idle_custs.add(ic);
+                }
+            }
+        }
+    }
+    
+    if(input.Customer == null && idle_custs.size() == 1)
+    {
+        input.Customer = idle_custs.get(0);
+    }
+}
+
+cust_scope = input.Customer;
+ready_cu_ids = list();
+ready_ov_ids = list();
+for each r_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
+{
+    is_allowed = (r_dev.Device_State == "Available in Stock" || cust_scope == null || r_dev.Current_Customer == cust_scope || kept_cus.contains(r_dev.ID) || kept_ovs.contains(r_dev.ID));
+    if(is_allowed)
+    {
+        if(r_dev.Device_Type == "Control Unit")
+        {
+            ready_cu_ids.add(r_dev.ID);
+        }
+        else if(r_dev.Device_Type == "Overlay")
+        {
+            ready_ov_ids.add(r_dev.ID);
+        }
+    }
+}
+
+clear Select_Control_Units;
+if(ready_cu_ids.size() > 0)
+{
+    Select_Control_Units:ui.add(ready_cu_ids);
+}
+if(kept_cus.size() > 0)
+{
+    input.Select_Control_Units = kept_cus;
+}
+else
+{
+    input.Select_Control_Units = list();
+}
+
+clear Select_Overlays;
+if(ready_ov_ids.size() > 0)
+{
+    Select_Overlays:ui.add(ready_ov_ids);
+}
+if(kept_ovs.size() > 0)
+{
+    input.Select_Overlays = kept_ovs;
+}
+else
+{
+    input.Select_Overlays = list();
+}
+
+gen_res = thisapp.generate_sell_device_rows(input.Select_Control_Units, input.Select_Overlays, input.Sale_Rows, input.Customer, (pre_ids.size() > 0));
+if(gen_res.containKey("_error") && gen_res.get("_error") != "")
+{
+    alert gen_res.get("_error").toString();
+}
+else
+{
+    input.Sale_Rows = gen_res.get("rows_text");
+    input.Validation = gen_res.get("preview_text");
+    if(gen_res.get("show_validation") == "true")
+    {
+        show Validation;
+        disable Validation;
+    }
+    else
+    {
+        hide Validation;
+    }
+}

@@ -1,0 +1,59 @@
+void open_extend_camc_from_ledger(Warranty_CAMC selected_records)
+{
+    // ==============================================================================
+    // Module Name  : Warranty & CAMC (Report Link Name: All_Warranty_CAMC)
+    // Script Type  : Report Custom Action Function (Namespace: warranty_camc_actions)
+    // Trigger Hook : Report Actions -> For Multiple Records -> Extend CAMC
+    // File Path    : scripts/10_warranty_camc/report_all_warranty_camc/5_2_All_Warranty_CAMC_customaction_open_extend_camc.deluge
+    // Fields Used  : [Customer, Control_Unit, Overlay]
+    // Cross-Forms  : [Extend_CAMC]
+    // Purpose      : Collects Control Unit & Overlay IDs from selected Warranty_CAMC
+    //                rows, auto-pre-fills single Customer, and launches Extend_CAMC
+    //                in full same-window canvas with Return_Report=All_Warranty_CAMC.
+    // Optimization : Reads directly from selected_records collection. Zero queries.
+    // ==============================================================================
+    sel_count = 0;
+    try
+    {
+        cu_ids = list();
+        ov_ids = list();
+        cust_ids = list();
+        
+        for each wc in selected_records
+        {
+            sel_count = sel_count + 1;
+            if(wc.Customer != null && !cust_ids.contains(wc.Customer))
+            {
+                cust_ids.add(wc.Customer);
+            }
+            if(wc.Control_Unit != null && !cu_ids.contains(wc.Control_Unit))
+            {
+                cu_ids.add(wc.Control_Unit);
+            }
+            if(wc.Overlay != null && !ov_ids.contains(wc.Overlay))
+            {
+                ov_ids.add(wc.Overlay);
+            }
+        }
+        
+        url_params = "Return_Report=All_Warranty_CAMC";
+        if(cust_ids.size() == 1)
+        {
+            url_params = url_params + "&Customer=" + cust_ids.get(0);
+        }
+        if(cu_ids.size() > 0)
+        {
+            url_params = url_params + "&Select_Control_Units=" + cu_ids;
+        }
+        if(ov_ids.size() > 0)
+        {
+            url_params = url_params + "&Select_Overlays=" + ov_ids;
+        }
+        openUrl("#Form:Extend_CAMC?" + url_params, "same window");
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_extend_camc_from_ledger", "scripts/10_warranty_camc/report_all_warranty_camc/5_2_All_Warranty_CAMC_customaction_open_extend_camc.deluge", "All_Warranty_CAMC -> Extend CAMC", "" + e.lineNo, "" + e.type, "" + e.message, "selected_count=" + sel_count);
+        info err_log;
+    }
+}

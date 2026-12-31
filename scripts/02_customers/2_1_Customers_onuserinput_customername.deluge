@@ -3,7 +3,7 @@
 // Script Type  : Field Workflow (On User Input)
 // Trigger Hook : Field Actions -> Customer_Name -> On User Input
 // File Path    : scripts/02_customers/2_1_Customers_onuserinput_customername.deluge
-// Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address]
+// Fields Used  : [Customer_Name, Customer_ID, Customer_Type, Billing_Address, Place_of_Supply]
 // Cross-Forms  : [Customers, App_Settings] (Integrates with Zoho Books API)
 // Purpose      : Checks for duplicates, delegates Zoho Books contact lookup and
 //                address formatting to fetch_books_customer_profile (try-catch
@@ -34,6 +34,7 @@ if(input.Customer_Name != null && input.Customer_Name.trim() != "")
         input.Customer_ID = null;
         input.Customer_Type = null;
         input.Billing_Address = "";
+        input.Place_of_Supply = "";
     }
     else
     {
@@ -45,18 +46,28 @@ if(input.Customer_Name != null && input.Customer_Name.trim() != "")
             input.Customer_ID = null;
             input.Customer_Type = null;
             input.Billing_Address = "";
+            input.Place_of_Supply = "";
         }
         else if(prof.get("found") == "true")
         {
             input.Customer_ID = prof.get("customer_id").toLong();
             input.Customer_Type = prof.get("customer_type").toString();
             input.Billing_Address = prof.get("billing_address").toString();
+            if(prof.get("place_of_supply") != null)
+            {
+                input.Place_of_Supply = prof.get("place_of_supply").toString();
+            }
+            else
+            {
+                input.Place_of_Supply = "";
+            }
         }
         else
         {
             input.Customer_ID = null;
             input.Customer_Type = null;
             input.Billing_Address = "";
+            input.Place_of_Supply = "";
         }
     }
 }
@@ -65,4 +76,5 @@ else
     input.Customer_ID = null;
     input.Customer_Type = null;
     input.Billing_Address = "";
+    input.Place_of_Supply = "";
 }

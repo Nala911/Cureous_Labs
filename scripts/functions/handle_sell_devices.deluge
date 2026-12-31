@@ -1,0 +1,194 @@
+string handle_sell_devices(int customer_id, string sale_rows_text)
+{
+    // ==============================================================================
+    // Module Name  : Sell Devices (Atomic Submit Handler)
+    // Script Type  : Standalone Deluge Function (Namespace: Default)
+    // Trigger Hook : Called by Sell_Devices -> Submit Button -> On Click
+    // File Path    : scripts/functions/handle_sell_devices.deluge
+    // Fields Used  : [Customer, Control_Unit, Overlay, Coverage_Type, Sale_Date,
+    //                 Start_Date, End_Date, Duration_Years, CAMC_Annual_Rate,
+    //                 GST_Percent, GST_Amount, Total_Amount, Invoice_Ref,
+    //                 Coverage_Summary, Notes]
+    // Cross-Forms  : [Warranty_CAMC, Devices, Customers]
+    // Purpose      : Validates Sale_Rows server-side, creates Standard Warranty
+    //                records (plus consecutive Extended CAMC records when
+    //                Extra_CAMC_Years > 0), and batch-syncs Devices via
+    //                recompute_device_warranty inside try-catch error protection.
+    // Optimization : Zero queries inside insert loop; single recompute_device_warranty
+    //                batch pass after all inserts.
+    // ==============================================================================
+    err_msg = "";
+    try
+    {
+        if(customer_id == null)
+        {
+            return "Customer is mandatory. Please select the buyer/customer.";
+        }
+        
+        val_res = thisapp.validate_sell_device_rows(sale_rows_text, customer_id);
+        if(val_res.get("has_data_rows") != "true")
+        {
+            return "No devices entered. Select Control Units / Overlays above or enter rows in Sale Rows.";
+        }
+        if(val_res.get("is_valid") != "true")
+        {
+            if(val_res.get("error_alert") != null && val_res.get("error_alert") != "")
+            {
+                return val_res.get("error_alert").toString();
+            }
+            return "Please resolve all errors in Sale Rows before submitting.";
+        }
+        
+        resolved_csv = val_res.get("resolved_csv").toString();
+        if(resolved_csv.trim() == "")
+        {
+            return "No valid rows found to process.";
+        }
+        
+        cust_prefix = thisapp.format_deployment_summary(customer_id, "", "");
+        sold_dev_ids = list();
+        
+        for each r_line in resolved_csv.toList("\n")
+        {
+            if(r_line.trim() != "")
+            {
+                cols = (r_line + "|_END_").toList("|");
+                if(cols.size() >= 11)
+                {
+                    cu_str = cols.get(0).toString().trim();
+                    ov_str = cols.get(1).toString().trim();
+                    cu_sn = cols.get(2).toString().trim();
+                    ov_sn = cols.get(3).toString().trim();
+                    sale_s = cols.get(4).toString().trim();
+                    warr_m = cols.get(5).toString().trim().toLong();
+                    ext_yrs = cols.get(6).toString().trim().toDecimal();
+                    rate_val = cols.get(7).toString().trim().toDecimal();
+                    gst_pct = cols.get(8).toString().trim().toDecimal();
+                    inv_ref = cols.get(9).toString().trim();
+                    r_notes = cols.get(10).toString().trim();
+                    
+                    cu_id_val = null;
+                    if(cu_str != "" && cu_str != "0")
+                    {
+                        cu_id_val = cu_str.toLong();
+                        if(!sold_dev_ids.contains(cu_id_val))
+                        {
+                            sold_dev_ids.add(cu_id_val);
+                        }
+                    }
+                    ov_id_val = null;
+                    if(ov_str != "" && ov_str != "0")
+                    {
+                        ov_id_val = ov_str.toLong();
+                        if(!sold_dev_ids.contains(ov_id_val))
+                        {
+                            sold_dev_ids.add(ov_id_val);
+                        }
+                    }
+                    
+                    base_sum = cust_prefix;
+                    if(cu_sn != "")
+                    {
+                        if(base_sum != "")
+                        {
+                            base_sum = base_sum + " | " + cu_sn;
+                        }
+                        else
+                        {
+                            base_sum = cu_sn;
+                        }
+                    }
+                    if(ov_sn != "")
+                    {
+                        if(base_sum != "")
+                        {
+                            base_sum = base_sum + " | " + ov_sn;
+                        }
+                        else
+                        {
+                            base_sum = ov_sn;
+                        }
+                    }
+                    
+                    sale_dt = sale_s.toDate("dd-MMM-yyyy");
+                    warr_end_dt = null;
+                    
+                    if(warr_m > 0)
+                    {
+                        warr_end_dt = sale_dt.addMonth(warr_m).subDay(1);
+                        warr_yrs = (warr_m / 12.0).round(2);
+                        warr_sum = base_sum + " | Standard Warranty";
+                        
+                        insert into Warranty_CAMC
+                        [
+                            Customer = customer_id
+                            Control_Unit = cu_id_val
+                            Overlay = ov_id_val
+                            Coverage_Type = "Standard Warranty"
+                            Sale_Date = sale_dt
+                            Start_Date = sale_dt
+                            End_Date = warr_end_dt
+                            Duration_Years = warr_yrs
+                            CAMC_Annual_Rate = 0.0
+                            GST_Percent = 0.0
+                            GST_Amount = 0.0
+                            Total_Amount = 0.0
+                            Invoice_Ref = inv_ref
+                            Coverage_Summary = warr_sum
+                            Notes = r_notes
+                        ];
+                    }
+                    
+                    if(ext_yrs > 0)
+                    {
+                        ext_start_dt = sale_dt;
+                        if(warr_end_dt != null)
+                        {
+                            ext_start_dt = warr_end_dt.addDay(1);
+                        }
+                        ext_months = (ext_yrs * 12).round(0).toLong();
+                        ext_end_dt = ext_start_dt.addMonth(ext_months).subDay(1);
+                        ext_sub = (rate_val * ext_yrs).round(2);
+                        ext_gst = (ext_sub * gst_pct / 100.0).round(2);
+                        ext_tot = (ext_sub + ext_gst).round(2);
+                        ext_sum = base_sum + " | Extended CAMC";
+                        
+                        insert into Warranty_CAMC
+                        [
+                            Customer = customer_id
+                            Control_Unit = cu_id_val
+                            Overlay = ov_id_val
+                            Coverage_Type = "Extended CAMC"
+                            Sale_Date = sale_dt
+                            Start_Date = ext_start_dt
+                            End_Date = ext_end_dt
+                            Duration_Years = ext_yrs
+                            CAMC_Annual_Rate = rate_val
+                            GST_Percent = gst_pct
+                            GST_Amount = ext_gst
+                            Total_Amount = ext_tot
+                            Invoice_Ref = inv_ref
+                            Coverage_Summary = ext_sum
+                            Notes = r_notes
+                        ];
+                    }
+                }
+            }
+        }
+        
+        if(sold_dev_ids.size() > 0)
+        {
+            sync_err = thisapp.recompute_device_warranty(sold_dev_ids);
+            if(sync_err != "")
+            {
+                return sync_err;
+            }
+        }
+    }
+    catch (e)
+    {
+        ctx = "customer_id=" + customer_id;
+        err_msg = thisapp.format_error_log("handle_sell_devices", "scripts/functions/handle_sell_devices.deluge", "Sell_Devices -> Submit -> On Click", "" + e.lineNo, "" + e.type, "" + e.message, ctx);
+    }
+    return err_msg;
+}

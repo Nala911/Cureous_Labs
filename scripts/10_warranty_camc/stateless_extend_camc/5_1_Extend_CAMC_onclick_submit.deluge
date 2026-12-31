@@ -1,0 +1,26 @@
+// ==============================================================================
+// Module Name  : Extend CAMC (Form Link Name: Extend_CAMC)
+// Script Type  : Stateless Form Action (On Click of Submit)
+// Trigger Hook : Form Actions -> Submit Button -> On Click
+// File Path    : scripts/10_warranty_camc/stateless_extend_camc/5_1_Extend_CAMC_onclick_submit.deluge
+// Fields Used  : [Customer, CAMC_Rows, Return_Report]
+// Cross-Forms  : [Warranty_CAMC, Devices]
+// Purpose      : Thin wrapper invoking handle_extend_camc, alerting only on
+//                error, and redirecting cleanly back to Return_Report or
+//                All_Warranty_CAMC.
+// Optimization : Delegates all DB inserts and Devices sync to handle_extend_camc.
+// ==============================================================================
+
+err = thisapp.handle_extend_camc(input.Customer, input.CAMC_Rows);
+if(err != "")
+{
+    alert err;
+}
+else if(input.Return_Report != null && input.Return_Report.trim() != "")
+{
+    openUrl("#Report:" + input.Return_Report.trim(), "same window");
+}
+else
+{
+    openUrl("#Report:All_Warranty_CAMC", "same window");
+}

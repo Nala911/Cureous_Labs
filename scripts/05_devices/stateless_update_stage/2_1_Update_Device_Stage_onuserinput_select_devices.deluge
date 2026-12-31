@@ -1,0 +1,54 @@
+// ==============================================================================
+// Module Name  : Update Device Stage (Form Link Name: Update_Device_Stage)
+// Script Type  : Stateless Form Workflow (On User Input)
+// Trigger Hook : Field Actions -> Select_Devices -> On User Input
+// File Path    : scripts/05_devices/stateless_update_stage/2_1_Update_Device_Stage_onuserinput_select_devices.deluge
+// Fields Used  : [Select_Devices, New_Device_Stage]
+// Cross-Forms  : [Devices]
+// Purpose      : Dynamically narrows New_Device_Stage to Control Unit or Overlay
+//                stages when all selected devices share one hardware type, or
+//                shows all stages for empty / mixed selections, while preserving
+//                an already-chosen valid stage.
+// Optimization : Single batch query [ID in sel_ids] only when devices selected.
+// ==============================================================================
+
+has_cu = false;
+has_ov = false;
+sel_ids = input.Select_Devices;
+if(sel_ids != null && !sel_ids.isEmpty())
+{
+    for each dev in Devices[ID in sel_ids]
+    {
+        if(dev.Device_Type == "Control Unit")
+        {
+            has_cu = true;
+        }
+        else if(dev.Device_Type == "Overlay")
+        {
+            has_ov = true;
+        }
+    }
+}
+
+stage_filter = "All";
+if(has_cu && !has_ov)
+{
+    stage_filter = "Control Unit";
+}
+else if(has_ov && !has_cu)
+{
+    stage_filter = "Overlay";
+}
+
+prev_stage = input.New_Device_Stage;
+clear New_Device_Stage;
+scoped_stages = thisapp.get_device_stages(stage_filter);
+New_Device_Stage:ui.add(scoped_stages);
+if(prev_stage != null && prev_stage != "" && scoped_stages.contains(prev_stage))
+{
+    input.New_Device_Stage = prev_stage;
+}
+else
+{
+    input.New_Device_Stage = null;
+}

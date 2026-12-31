@@ -1,0 +1,247 @@
+// ==============================================================================
+// Module Name  : Warranty & CAMC (Form Link Name: Warranty_CAMC)
+// Script Type  : Form Workflow (On Load)
+// Trigger Hook : Created or Edited -> Form Actions -> On Load
+// File Path    : scripts/10_warranty_camc/form_warranty_camc/1_Warranty_CAMC_onload.deluge
+// Fields Used  : [Customer, Control_Unit, Overlay, Coverage_Type, Sale_Date,
+//                 Start_Date, Duration_Years, End_Date, CAMC_Annual_Rate,
+//                 GST_Percent, GST_Amount, Total_Amount, Invoice_Ref,
+//                 Coverage_Summary, Notes, Return_Report, Bulk_Mode]
+// Cross-Forms  : [Devices, Product_Models]
+// Purpose      : Initializes Add/Edit visibility and locks, defaults Standard
+//                Warranty vs Extended CAMC dates & rates, and filters ready or
+//                sold Control Unit / Overlay pickers sorted by Serial_Number asc.
+// Optimization : Single Devices query in Add mode for both CU and OV pickers.
+// ==============================================================================
+
+hide Coverage_Summary;
+hide Return_Report;
+disable GST_Amount;
+disable Total_Amount;
+
+if(input.ID == null)
+{
+    if(input.Return_Report == null || input.Return_Report == "")
+    {
+        input.Bulk_Mode = false;
+        show Bulk_Mode;
+        enable Bulk_Mode;
+    }
+    else
+    {
+        hide Bulk_Mode;
+    }
+    
+    enable Customer;
+    enable Coverage_Type;
+    enable Control_Unit;
+    enable Overlay;
+    enable Start_Date;
+    enable Duration_Years;
+    enable End_Date;
+    enable Invoice_Ref;
+    enable Notes;
+    
+    show Customer;
+    show Coverage_Type;
+    show Control_Unit;
+    show Overlay;
+    show Start_Date;
+    show Duration_Years;
+    show End_Date;
+    show Invoice_Ref;
+    show Notes;
+    
+    if(input.Coverage_Type == null || input.Coverage_Type == "")
+    {
+        input.Coverage_Type = "Standard Warranty";
+    }
+    
+    eff_cov_type = input.Coverage_Type;
+    if(eff_cov_type == "Standard Warranty")
+    {
+        enable Sale_Date;
+        show Sale_Date;
+        if(input.Sale_Date == null)
+        {
+            input.Sale_Date = zoho.currentdate;
+        }
+        if(input.Start_Date == null)
+        {
+            input.Start_Date = input.Sale_Date;
+        }
+        if(input.Duration_Years == null)
+        {
+            input.Duration_Years = 1.0;
+        }
+        hide CAMC_Annual_Rate;
+        hide GST_Percent;
+        hide GST_Amount;
+        hide Total_Amount;
+    }
+    else
+    {
+        disable Sale_Date;
+        show Sale_Date;
+        if(input.Start_Date == null)
+        {
+            input.Start_Date = zoho.currentdate;
+        }
+        if(input.Duration_Years == null)
+        {
+            input.Duration_Years = 1.0;
+        }
+        if(input.GST_Percent == null)
+        {
+            input.GST_Percent = 18.0;
+        }
+        show CAMC_Annual_Rate;
+        enable CAMC_Annual_Rate;
+        show GST_Percent;
+        enable GST_Percent;
+        show GST_Amount;
+        show Total_Amount;
+    }
+    
+    if(input.Start_Date != null && input.Duration_Years != null && input.End_Date == null)
+    {
+        tot_m = (input.Duration_Years * 12).round(0).toLong();
+        if(tot_m > 0)
+        {
+            input.End_Date = input.Start_Date.addMonth(tot_m).subDay(1);
+        }
+    }
+    
+    // Populate CU/OV choices based on Coverage_Type & Customer
+    sel_cust = input.Customer;
+    pre_cu = input.Control_Unit;
+    pre_ov = input.Overlay;
+    cu_choices = list();
+    ov_choices = list();
+    
+    if(eff_cov_type == "Standard Warranty")
+    {
+        for each r_dev in Devices[Device_Stage == "6 - Ready Condition" && (Device_State == "Available in Stock" || Device_State == "Idle with Customer")] sort by Serial_Number asc
+        {
+            is_ok = (r_dev.Device_State == "Available in Stock" || sel_cust == null || r_dev.Current_Customer == sel_cust || r_dev.ID == pre_cu || r_dev.ID == pre_ov);
+            if(is_ok)
+            {
+                if(r_dev.Device_Type == "Control Unit")
+                {
+                    cu_choices.add(r_dev.ID);
+                }
+                else if(r_dev.Device_Type == "Overlay")
+                {
+                    ov_choices.add(r_dev.ID);
+                }
+            }
+        }
+    }
+    else
+    {
+        for each s_dev in Devices[Device_State == "Sold"] sort by Serial_Number asc
+        {
+            is_ok = (sel_cust == null || s_dev.Current_Customer == sel_cust || s_dev.ID == pre_cu || s_dev.ID == pre_ov);
+            if(is_ok)
+            {
+                if(s_dev.Device_Type == "Control Unit")
+                {
+                    cu_choices.add(s_dev.ID);
+                }
+                else if(s_dev.Device_Type == "Overlay")
+                {
+                    ov_choices.add(s_dev.ID);
+                }
+            }
+        }
+    }
+    
+    clear Control_Unit;
+    if(cu_choices.size() > 0)
+    {
+        Control_Unit:ui.add(cu_choices);
+    }
+    if(pre_cu != null && cu_choices.contains(pre_cu))
+    {
+        input.Control_Unit = pre_cu;
+    }
+    
+    clear Overlay;
+    if(ov_choices.size() > 0)
+    {
+        Overlay:ui.add(ov_choices);
+    }
+    if(pre_ov != null && ov_choices.contains(pre_ov))
+    {
+        input.Overlay = pre_ov;
+    }
+    
+    if(eff_cov_type == "Extended CAMC")
+    {
+        r_v = 0.0;
+        if(input.CAMC_Annual_Rate != null)
+        {
+            r_v = input.CAMC_Annual_Rate;
+        }
+        y_v = 1.0;
+        if(input.Duration_Years != null)
+        {
+            y_v = input.Duration_Years;
+        }
+        g_v = 18.0;
+        if(input.GST_Percent != null)
+        {
+            g_v = input.GST_Percent;
+        }
+        sub_v = (r_v * y_v).round(2);
+        gst_v = (sub_v * g_v / 100.0).round(2);
+        input.GST_Amount = gst_v;
+        input.Total_Amount = (sub_v + gst_v).round(2);
+    }
+}
+else
+{
+    // EDIT Mode: Lock identity fields (Customer, Coverage_Type, CU, OV); allow date/invoice/rate adjustments
+    hide Bulk_Mode;
+    disable Customer;
+    disable Coverage_Type;
+    disable Control_Unit;
+    disable Overlay;
+    
+    show Customer;
+    show Coverage_Type;
+    show Control_Unit;
+    show Overlay;
+    show Start_Date;
+    show Duration_Years;
+    show End_Date;
+    show Invoice_Ref;
+    show Notes;
+    
+    enable Start_Date;
+    enable Duration_Years;
+    enable End_Date;
+    enable Invoice_Ref;
+    enable Notes;
+    
+    if(input.Coverage_Type == "Standard Warranty")
+    {
+        show Sale_Date;
+        enable Sale_Date;
+        hide CAMC_Annual_Rate;
+        hide GST_Percent;
+        hide GST_Amount;
+        hide Total_Amount;
+    }
+    else
+    {
+        show Sale_Date;
+        disable Sale_Date;
+        show CAMC_Annual_Rate;
+        enable CAMC_Annual_Rate;
+        show GST_Percent;
+        enable GST_Percent;
+        show GST_Amount;
+        show Total_Amount;
+    }
+}

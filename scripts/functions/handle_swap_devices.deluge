@@ -66,6 +66,8 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                 else
                 {
                     replacement_ok = true;
+                    cu_dev = null;
+                    ov_dev = null;
                     
                     if(new_cu != null && new_cu != old_cu)
                     {
@@ -142,6 +144,45 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 err_msg = "Conflict Detected: Overlay " + ov_dev.Serial_Number + " is already deployed in another active deployment.";
                                 replacement_ok = false;
                             }
+                        }
+                    }
+                    
+                    cu_pm_id = null;
+                    ov_pm_id = null;
+                    new_eff_pm_id = null;
+                    if(replacement_ok)
+                    {
+                        if(new_cu != null)
+                        {
+                            if(cu_dev == null)
+                            {
+                                cu_dev = Devices[ID == new_cu];
+                            }
+                            if(cu_dev != null)
+                            {
+                                cu_pm_id = cu_dev.Product_Model;
+                            }
+                        }
+                        if(new_ov != null)
+                        {
+                            if(ov_dev == null)
+                            {
+                                ov_dev = Devices[ID == new_ov];
+                            }
+                            if(ov_dev != null)
+                            {
+                                ov_pm_id = ov_dev.Product_Model;
+                            }
+                        }
+                        pair_res = thisapp.check_device_pairing(cu_pm_id, ov_pm_id);
+                        if(pair_res.get("compatible") != "true")
+                        {
+                            err_msg = pair_res.get("reason");
+                            replacement_ok = false;
+                        }
+                        else
+                        {
+                            new_eff_pm_id = pair_res.get("effective_pm_id");
                         }
                     }
                     
@@ -228,12 +269,91 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                             {
                                 new_billing_mode = old_billing_mode;
                                 new_rental_item = old_rental_item;
+                                new_rental_rate = old_rental_rate;
+                                new_discount = old_discount;
+                                new_gst = old_gst;
+                                new_inv_amt = old_inv_amt;
+                                
+                                // Re-resolve Rental_Item & default rate if model changed/upgraded (e.g. Eturnal One -> with foam)
+                                old_cu_pm = null;
+                                old_ov_pm = null;
+                                old_dev_ids = list();
+                                if(old_cu != null)
+                                {
+                                    old_dev_ids.add(old_cu);
+                                }
+                                if(old_ov != null && !old_dev_ids.contains(old_ov))
+                                {
+                                    old_dev_ids.add(old_ov);
+                                }
+                                if(old_dev_ids.size() > 0)
+                                {
+                                    for each o_dev in Devices[ID in old_dev_ids]
+                                    {
+                                        if(old_cu != null && o_dev.ID == old_cu)
+                                        {
+                                            old_cu_pm = o_dev.Product_Model;
+                                        }
+                                        if(old_ov != null && o_dev.ID == old_ov)
+                                        {
+                                            old_ov_pm = o_dev.Product_Model;
+                                        }
+                                    }
+                                }
+                                old_pair = thisapp.check_device_pairing(old_cu_pm, old_ov_pm);
+                                old_eff_pm_id = old_pair.get("effective_pm_id");
+                                
+                                if(new_eff_pm_id != null && (new_rental_item == null || old_eff_pm_id != new_eff_pm_id))
+                                {
+                                    cust_type = "";
+                                    if(old_cust != null)
+                                    {
+                                        c_rec = Customers[ID == old_cust];
+                                        if(c_rec != null && c_rec.Customer_Type != null)
+                                        {
+                                            cust_type = c_rec.Customer_Type;
+                                        }
+                                    }
+                                    ri_res = thisapp.resolve_rental_item(old_billing_mode, new_eff_pm_id, cust_type);
+                                    if(ri_res.containKey("id"))
+                                    {
+                                        resolved_ri_id = ri_res.get("id");
+                                        resolved_rate = ri_res.get("rate");
+                                        should_update_rate = (new_rental_rate == null);
+                                        if(!should_update_rate && new_rental_item != null && new_rental_item != resolved_ri_id)
+                                        {
+                                            prev_ri_id = new_rental_item;
+                                            prev_ri = Rental_Items[ID == prev_ri_id];
+                                            if(prev_ri != null && prev_ri.Rate != null && prev_ri.Rate == new_rental_rate)
+                                            {
+                                                should_update_rate = true;
+                                            }
+                                        }
+                                        new_rental_item = resolved_ri_id;
+                                        if(should_update_rate && resolved_rate != null && resolved_rate > 0)
+                                        {
+                                            new_rental_rate = resolved_rate;
+                                            if(old_billing_mode == "Fixed Monthly")
+                                            {
+                                                disc_v = 0.0;
+                                                if(new_discount != null)
+                                                {
+                                                    disc_v = new_discount;
+                                                }
+                                                net_v = new_rental_rate - disc_v;
+                                                if(net_v < 0)
+                                                {
+                                                    net_v = 0.0;
+                                                }
+                                                new_gst = (net_v * 0.05).round(2);
+                                                new_inv_amt = (net_v + new_gst).round(2);
+                                            }
+                                        }
+                                    }
+                                }
+                                
                                 if(old_billing_mode == "Fixed Monthly")
                                 {
-                                    new_rental_rate = old_rental_rate;
-                                    new_discount = old_discount;
-                                    new_gst = old_gst;
-                                    new_inv_amt = old_inv_amt;
                                     new_bill_day = old_bill_day;
                                     new_next_from = old_next_from;
                                     new_next_to = old_next_to;
@@ -246,8 +366,6 @@ string handle_swap_devices(int deployment_id, int new_cu, int new_ov, date swap_
                                 }
                                 else if(old_billing_mode == "Pay Per Use")
                                 {
-                                    new_rental_rate = old_rental_rate;
-                                    new_discount = old_discount;
                                     if(old_next_from != null && swap_date < old_next_from)
                                     {
                                         old_dep.Next_Billing_From = null;

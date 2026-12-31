@@ -1,0 +1,33 @@
+void open_sell_devices_for_customer(Customers selected_customer)
+{
+    // ==============================================================================
+    // Module Name  : Customers (Report Link Name: All_Customers)
+    // Script Type  : Report Custom Action Function (Namespace: customers_actions)
+    // Trigger Hook : Report Actions -> For Single Record -> Sell Devices
+    // File Path    : scripts/02_customers/report_all_customers/5_4_All_Customers_customaction_open_sell_devices.deluge
+    // Fields Used  : [ID]
+    // Cross-Forms  : [Sell_Devices]
+    // Purpose      : Launches Sell_Devices in full same-window view pre-filled
+    //                with the selected Customer and Return_Report=All_Customers so
+    //                Submit returns cleanly back to Customers.
+    // Optimization : Reads directly from selected_customer record. Zero DB queries.
+    // ==============================================================================
+    cust_id_val = "";
+    try
+    {
+        if(selected_customer != null && selected_customer.ID != null)
+        {
+            cust_id_val = "" + selected_customer.ID;
+            openUrl("#Form:Sell_Devices?Customer=" + cust_id_val + "&Return_Report=All_Customers", "same window");
+        }
+        else
+        {
+            openUrl("#Form:Sell_Devices?Return_Report=All_Customers", "same window");
+        }
+    }
+    catch (e)
+    {
+        err_log = thisapp.format_error_log("open_sell_devices_for_customer", "scripts/02_customers/report_all_customers/5_4_All_Customers_customaction_open_sell_devices.deluge", "All_Customers -> Sell Devices", "" + e.lineNo, "" + e.type, "" + e.message, "customer_id=" + cust_id_val);
+        info err_log;
+    }
+}
